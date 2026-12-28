@@ -1,0 +1,6 @@
+{
+  "identifier": "principal",
+  "description": "Permisos mínimos de la ventana principal",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Renueva</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <nav aria-label="Pasos">
+    <div class="nombre">Renueva</div>
+    <ol id="riel"></ol>
+    <button id="reiniciar" hidden>Volver al inicio</button>
+  </nav>
+  <main><div id="paso" aria-live="polite"></div></main>
+  <aside>
+    <h2 id="titulo-celular">Tu celular</h2>
+    <button class="celular" id="celular" disabled><div class="pantalla" id="pantalla"></div></button>
+    <p id="nota"></p>
+  </aside>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,665 @@
+//! El proceso completo y sus bloqueos de seguridad.
+//!
+//! Las comprobaciones viven aquí y no en la interfaz: aunque un botón apareciera por error,
+//! ninguna orden que borre o escriba sale sin haber pasado por ellas.
+
+use crate::catalogo::{self, Compatibilidad, Desbloqueo, EntradaRecovery, Ficha, Fuente, Nivel, Version};
+use crate::dispositivo::{self as disp, Conexion, Dispositivo, Modo};
+use crate::error::{aviso, Error, Result};
+use crate::herramientas::{Herramientas, Programa, Salida};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+pub const BATERIA_MINIMA: u8 = 60;
+pub const FRASE_BORRAR: &str = "BORRAR";
+pub const FRASE_INSTALAR: &str = "INSTALAR";
+const CORTO: Option<Duration> = Some(Duration::from_secs(15));
+const GRABAR: Option<Duration> = Some(Duration::from_secs(600));
+const MARGEN_DISCO: u64 = 1 << 30;
+
+/// Lo que solo la persona puede asegurar.
+pub const CONFIRMACIONES: [&str; 3] = ["respaldo", "cuentas", "cable"];
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Estado {
+    dispositivo: Option<Dispositivo>,
+    compat: Option<Compatibilidad>,
+    modelo_elegido: Option<String>,
+    confirmadas: BTreeSet<String>,
+    descargado: bool,
+    desbloqueado: bool,
+    recovery_lista: bool,
+    instalado: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Deteccion {
+    pub situacion: Situacion,
+    pub dispositivo: Option<Dispositivo>,
+    /// Hay un proceso anterior a medias con este mismo celular.
+    pub reanudar: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Situacion {
+    Ninguno,
+    Varios,
+    NoAutorizado,
+    SinRespuesta,
+    Listo,
+    /// Está en un modo especial y no se sabe qué celular es.
+    ModoEspecial,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resultado {
+    Bien,
+    Mal,
+    /// La persona tiene que confirmarlo.
+    Confirmar,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Revision {
+    pub id: &'static str,
+    pub titulo: String,
+    pub detalle: String,
+    pub resultado: Resultado,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstadoDesbloqueo {
+    Abierto,
+    Cerrado,
+    /// El celular está conectado pero no lo informa en este modo.
+    Desconocido,
+    NoConectado,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FinInstalacion {
+    Completa,
+    /// adb terminó con un aviso que suele ser normal: lo confirma la pantalla del celular.
+    MirarCelular,
+}
+
+pub type Progreso<'a> = &'a mut dyn FnMut(&str, u64, u64);
+
+pub struct Sesion {
+    h: Box<dyn Herramientas>,
+    fuente: Box<dyn Fuente>,
+    carpeta: PathBuf,
+    estado: Mutex<Estado>,
+    ocupado: Mutex<()>,
+    cancelar: AtomicBool,
+    espera: Duration,
+}
+
+impl Sesion {
+    pub fn nueva(h: Box<dyn Herramientas>, fuente: Box<dyn Fuente>, carpeta: PathBuf, espera: Duration) -> Result<Self> {
+        std::fs::create_dir_all(&carpeta)?;
+        let estado = std::fs::read(carpeta.join("sesion.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        Ok(Self {
+            h,
+            fuente,
+            carpeta,
+            estado: Mutex::new(estado),
+            ocupado: Mutex::new(()),
+            cancelar: AtomicBool::new(false),
+            espera,
+        })
+    }
+
+    fn estado(&self) -> MutexGuard<'_, Estado> {
+        self.estado.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Guarda el avance para poder continuar si se cierra la app con el celular a medias.
+    fn cambiar(&self, f: impl FnOnce(&mut Estado)) -> Result<()> {
+        let mut e = self.estado();
+        f(&mut e);
+        let datos = serde_json::to_vec_pretty(&*e).map_err(|e| Error::Formato(e.to_string()))?;
+        std::fs::write(self.carpeta.join("sesion.json"), datos)?;
+        Ok(())
+    }
+
+    fn turno(&self) -> Result<MutexGuard<'_, ()>> {
+        match self.ocupado.try_lock() {
+            Ok(g) => Ok(g),
+            Err(std::sync::TryLockError::Poisoned(e)) => Ok(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => aviso("Ya hay una operación en curso. Espera a que termine."),
+        }
+    }
+
+    pub fn cancelar_descarga(&self) {
+        self.cancelar.store(true, Ordering::SeqCst);
+    }
+
+    // --- Órdenes ------------------------------------------------------------------------
+
+    fn orden(&self, p: Programa, args: &[&str], limite: Option<Duration>) -> Result<Salida> {
+        self.h.ejecutar(p, args, limite, &mut |_| {})
+    }
+
+    /// Orden dirigida siempre al celular que se identificó al principio.
+    fn dirigida(&self, p: Programa, serie: &str, args: &[&str], limite: Option<Duration>) -> Result<Salida> {
+        let mut todos = vec!["-s", serie];
+        todos.extend_from_slice(args);
+        self.orden(p, &todos, limite)
+    }
+
+    fn exigir_ok(s: Salida, que: &str) -> Result<Salida> {
+        if s.ok {
+            return Ok(s);
+        }
+        let detalle = s.texto.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("sin detalles").trim();
+        aviso(format!("{que} El celular respondió: {detalle}"))
+    }
+
+    fn conexiones(&self) -> Result<Vec<Conexion>> {
+        let mut c = disp::conexiones_adb(&self.orden(Programa::Adb, &["devices"], CORTO)?.texto);
+        c.extend(disp::conexiones_fastboot(&self.orden(Programa::Fastboot, &["devices"], CORTO)?.texto));
+        Ok(c)
+    }
+
+    /// Modo actual del celular elegido. Falla si hay otro conectado, para no confundirlos.
+    fn modo(&self, serie: &str) -> Result<Option<Modo>> {
+        let c = self.conexiones()?;
+        if c.iter().any(|x| x.serie != serie) {
+            return aviso("Hay otro celular conectado, o este cambió de identificador. Deja solo el que estás preparando.");
+        }
+        Ok(c.first().map(|x| x.modo))
+    }
+
+    fn esperar_modo(&self, serie: &str, modo: Modo, maximo: Duration) -> Result<()> {
+        let inicio = Instant::now();
+        loop {
+            if self.modo(serie)? == Some(modo) {
+                return Ok(());
+            }
+            if inicio.elapsed() > maximo {
+                return aviso("El celular no apareció en el modo esperado. Si Windows no lo reconoce, puede faltar su controlador USB; prueba también otro cable u otro puerto.");
+            }
+            std::thread::sleep(self.espera);
+        }
+    }
+
+    fn a_fastboot(&self, serie: &str) -> Result<()> {
+        match self.modo(serie)? {
+            Some(Modo::Fastboot) => return Ok(()),
+            Some(Modo::Android | Modo::Recovery) => {
+                Self::exigir_ok(self.dirigida(Programa::Adb, serie, &["reboot", "bootloader"], CORTO)?, "No se pudo reiniciar.")?;
+            }
+            Some(Modo::NoAutorizado) => {
+                return aviso("Falta aceptar la depuración USB en el celular, o entra al modo fastboot con los botones.")
+            }
+            Some(Modo::Sideload | Modo::SinRespuesta) | None => {
+                return aviso("Conecta el celular y ponlo en modo fastboot con los botones.")
+            }
+        }
+        self.esperar_modo(serie, Modo::Fastboot, Duration::from_secs(60))
+    }
+
+    // --- 1. Detectar --------------------------------------------------------------------
+
+    pub fn detectar(&self) -> Result<Deteccion> {
+        let _t = self.turno()?;
+        let c = self.conexiones()?;
+        let vacia = |situacion| Deteccion { situacion, dispositivo: None, reanudar: false };
+        let unica = match c.as_slice() {
+            [] => return Ok(vacia(Situacion::Ninguno)),
+            [u] => u,
+            _ => return Ok(vacia(Situacion::Varios)),
+        };
+        let previo = self.estado().clone();
+        let mismo = previo.dispositivo.as_ref().is_some_and(|d| d.serie == unica.serie);
+        let a_medias = mismo && previo.descargado && !previo.instalado;
+        match unica.modo {
+            Modo::SinRespuesta => Ok(vacia(Situacion::SinRespuesta)),
+            Modo::NoAutorizado => Ok(Deteccion { reanudar: a_medias, ..vacia(Situacion::NoAutorizado) }),
+            Modo::Fastboot | Modo::Recovery | Modo::Sideload if a_medias => {
+                Ok(Deteccion { situacion: Situacion::Listo, dispositivo: previo.dispositivo, reanudar: true })
+            }
+            Modo::Fastboot | Modo::Recovery | Modo::Sideload => Ok(vacia(Situacion::ModoEspecial)),
+            Modo::Android => {
+                let d = self.leer(&unica.serie)?;
+                // Tras el borrado del desbloqueo sigue siendo el mismo proceso.
+                let sigue = a_medias && previo.dispositivo.as_ref().is_some_and(|p| p.codigo == d.codigo);
+                self.cambiar(|e| {
+                    if sigue {
+                        e.desbloqueado = d.desbloqueado == Some(true);
+                    } else {
+                        *e = Estado { dispositivo: Some(d.clone()), ..Estado::default() };
+                    }
+                })?;
+                Ok(Deteccion { situacion: Situacion::Listo, dispositivo: Some(d), reanudar: sigue })
+            }
+        }
+    }
+
+    fn leer(&self, serie: &str) -> Result<Dispositivo> {
+        let p = Self::exigir_ok(self.dirigida(Programa::Adb, serie, &["shell", "getprop"], CORTO)?, "No se pudo leer el modelo.")?;
+        let b = self.dirigida(Programa::Adb, serie, &["shell", "dumpsys", "battery"], CORTO)?;
+        let d = Dispositivo::desde(serie, &disp::propiedades(&p.texto), disp::bateria(&b.texto));
+        if d.codigo.is_empty() {
+            return aviso("El celular está conectado, pero no informó su modelo. Desbloquea la pantalla y vuelve a intentarlo.");
+        }
+        Ok(d)
+    }
+
+    // --- 2. Compatibilidad --------------------------------------------------------------
+
+    pub fn compatibilidad(&self) -> Result<Compatibilidad> {
+        let _t = self.turno()?;
+        let d = self.dispositivo()?;
+        let c = catalogo::comprobar(self.fuente.as_ref(), &d)?;
+        self.cambiar(|e| {
+            if e.compat.as_ref() != Some(&c) {
+                e.descargado = false;
+                e.compat = Some(c.clone());
+                e.modelo_elegido = None;
+            }
+        })?;
+        Ok(c)
+    }
+
+    fn dispositivo(&self) -> Result<Dispositivo> {
+        self.estado().dispositivo.clone().ok_or_else(|| Error::Aviso("Primero conecta un celular.".into()))
+    }
+
+    fn plan(&self) -> Result<(Dispositivo, Ficha, Version)> {
+        let e = self.estado();
+        match (&e.dispositivo, &e.compat) {
+            (Some(d), Some(Compatibilidad { nivel: Nivel::Automatico, ficha: Some(f), version: Some(v), .. })) => {
+                Ok((d.clone(), f.clone(), v.clone()))
+            }
+            _ => aviso("Este celular no está aprobado para la instalación automática."),
+        }
+    }
+
+    // --- 3. Revisiones ------------------------------------------------------------------
+
+    pub fn elegir_modelo(&self, modelo: &str) -> Result<()> {
+        let (_, f, _) = self.plan()?;
+        if !f.modelos.iter().any(|m| m == modelo) {
+            return aviso("Ese modelo no está en la lista. Si el tuyo no aparece, no continúes: el sistema no es para tu celular.");
+        }
+        self.cambiar(|e| e.modelo_elegido = Some(modelo.into()))
+    }
+
+    pub fn confirmar(&self, id: &str, valor: bool) -> Result<()> {
+        if !CONFIRMACIONES.contains(&id) {
+            return aviso("Confirmación desconocida.");
+        }
+        self.cambiar(|e| {
+            if valor {
+                e.confirmadas.insert(id.into());
+            } else {
+                e.confirmadas.remove(id);
+            }
+        })
+    }
+
+    pub fn revisar(&self) -> Result<Vec<Revision>> {
+        let _t = self.turno()?;
+        self.revisar_interno()
+    }
+
+    fn revisar_interno(&self) -> Result<Vec<Revision>> {
+        let (previo, f, v) = self.plan()?;
+        if self.modo(&previo.serie)? != Some(Modo::Android) {
+            return aviso("Enciende el celular con normalidad y conéctalo para revisarlo.");
+        }
+        let d = self.leer(&previo.serie)?;
+        if d.codigo != previo.codigo {
+            return aviso("El celular conectado no es el que se detectó al principio. Empieza de nuevo.");
+        }
+        self.cambiar(|e| e.dispositivo = Some(d.clone()))?;
+        let e = self.estado().clone();
+        let mut r = Vec::new();
+        let mut poner = |id, titulo: &str, resultado, detalle: String| r.push(Revision { id, titulo: titulo.into(), detalle, resultado });
+
+        let reconocido = catalogo::modelo_coincide(&f, &d);
+        poner("modelo", "Modelo exacto", match (reconocido, f.modelos.is_empty(), &e.modelo_elegido) {
+            (true, ..) | (_, _, Some(_)) => Resultado::Bien,
+            (_, true, _) => Resultado::Mal,
+            _ => Resultado::Confirmar,
+        }, match (&e.modelo_elegido, f.modelos.is_empty()) {
+            (Some(m), _) if !reconocido => format!("Elegiste {m}."),
+            (_, true) if !reconocido => "La ficha oficial no dice qué modelos sirven, así que no se puede comprobar.".into(),
+            _ if reconocido => format!("{} {} coincide con la ficha oficial.", d.marca, d.modelo),
+            _ => "Busca el número de modelo en Ajustes → Acerca del teléfono y elígelo en la lista.".into(),
+        });
+        poner("bateria", "Batería", if d.bateria.is_some_and(|b| b >= BATERIA_MINIMA) { Resultado::Bien } else { Resultado::Mal }, match d.bateria {
+            Some(b) if b >= BATERIA_MINIMA => format!("{b} %."),
+            Some(b) => format!("{b} %. Cárgalo al menos hasta {BATERIA_MINIMA} %."),
+            None => "El celular no informó cuánta batería tiene.".into(),
+        });
+        if let Some(pedido) = &f.android_requerido {
+            let coincide = d.android == *pedido || d.android.starts_with(&format!("{pedido}."));
+            let (res, det) = if d.sistema_modificado {
+                (Resultado::Mal, format!("Ya tiene un sistema modificado y no se puede saber si su base es Android {pedido}. Vuelve primero al sistema de fábrica."))
+            } else if coincide {
+                (Resultado::Bien, format!("Tiene Android {}, el que hace falta.", d.android))
+            } else {
+                (Resultado::Mal, format!("Tiene Android {} y hace falta Android {pedido} de fábrica. Instalar así puede dañarlo.", d.android))
+            };
+            poner("android", "Versión de Android", res, det);
+        }
+        if d.desbloqueado != Some(true) && f.desbloqueo != Some(Desbloqueo::YaAbierto) && !f.sin_interruptor_oem {
+            let (res, det) = match d.permite_desbloqueo {
+                Some(false) => (Resultado::Mal, "Actívalo en Ajustes → Opciones de desarrollador → Desbloqueo OEM. Si aparece en gris, el operador lo impide o falta conectarse a internet."),
+                Some(true) => (Resultado::Bien, "Está activado."),
+                None => (Resultado::Bien, "El celular no lo informa. Comprueba que esté activado en Opciones de desarrollador."),
+            };
+            poner("oem", "Desbloqueo OEM", res, det.into());
+        }
+        let libre = fs4::available_space(&self.carpeta)?;
+        let falta = v.bytes() + MARGEN_DISCO;
+        poner("disco", "Espacio en el computador", if libre >= falta { Resultado::Bien } else { Resultado::Mal },
+            format!("{:.1} GB libres; hacen falta {:.1} GB.", libre as f64 / 1e9, falta as f64 / 1e9));
+        for (id, titulo, detalle) in [
+            ("respaldo", "Copia de seguridad", "Guardé lo que quiero conservar. Entiendo que se borrará todo el celular."),
+            ("cuentas", "Cuentas de Google", "Quité mis cuentas de Google del celular (Ajustes → Cuentas). Si no, puede quedar bloqueado."),
+            ("cable", "Cable y energía", "El cable está firme y el computador no se va a apagar ni a suspender."),
+        ] {
+            poner(id, titulo, if e.confirmadas.contains(id) { Resultado::Bien } else { Resultado::Confirmar }, detalle.into());
+        }
+        Ok(r)
+    }
+
+    /// Copia fotos y documentos al computador. No sustituye una copia completa.
+    pub fn respaldar(&self, destino: &Path, progreso: Progreso) -> Result<Vec<String>> {
+        let _t = self.turno()?;
+        let d = self.dispositivo()?;
+        if self.modo(&d.serie)? != Some(Modo::Android) {
+            return aviso("Enciende el celular con normalidad para copiar sus archivos.");
+        }
+        std::fs::create_dir_all(destino)?;
+        let destino = destino.to_string_lossy().into_owned();
+        let carpetas = ["DCIM", "Pictures", "Movies", "Documents", "Download", "Music"];
+        let mut copiadas = Vec::new();
+        for (i, c) in carpetas.iter().enumerate() {
+            progreso(c, i as u64, carpetas.len() as u64);
+            let ruta = format!("/sdcard/{c}");
+            if !self.dirigida(Programa::Adb, &d.serie, &["shell", "ls", "-d", &ruta], CORTO)?.ok {
+                continue;
+            }
+            let s = self.dirigida(Programa::Adb, &d.serie, &["pull", "-a", &ruta, &destino], None)?;
+            Self::exigir_ok(s, &format!("La copia de {c} quedó incompleta."))?;
+            copiadas.push(c.to_string());
+        }
+        progreso("Listo", 1, 1);
+        Ok(copiadas)
+    }
+
+    // --- 4. Descargar (antes de borrar nada) -------------------------------------------
+
+    fn ruta(&self, nombre: &str) -> PathBuf {
+        self.carpeta.join("descargas").join(nombre)
+    }
+
+    /// Las imágenes se llaman igual en todos los modelos: se separan por código y fecha.
+    fn ruta_local(&self, f: &Ficha, v: &Version, nombre: &str) -> PathBuf {
+        self.ruta(&format!("{}-{}-{}", f.codigo, v.fecha, nombre))
+    }
+
+    pub fn descargar(&self, progreso: Progreso) -> Result<()> {
+        let _t = self.turno()?;
+        self.cancelar.store(false, Ordering::SeqCst);
+        let (_, f, v) = self.plan()?;
+        std::fs::create_dir_all(self.carpeta.join("descargas"))?;
+        let total = v.bytes();
+        let mut base = 0;
+        for a in v.archivos() {
+            let ruta = self.ruta_local(&f, &v, &a.nombre);
+            if !(ruta.is_file() && suma(&ruta)? == a.sha256) {
+                self.fuente.bajar(&a.url, &ruta, a.bytes, &mut |h, _| {
+                    progreso("Descargando", base + h, total);
+                    !self.cancelar.load(Ordering::SeqCst)
+                })?;
+                progreso("Comprobando", base + a.bytes, total);
+                if suma(&ruta)? != a.sha256 {
+                    std::fs::remove_file(&ruta)?;
+                    return aviso(format!("El archivo {} llegó dañado y se descartó. Vuelve a descargarlo. No se ha tocado el celular.", a.nombre));
+                }
+            }
+            base += a.bytes;
+            progreso("Descargando", base, total);
+        }
+        self.cambiar(|e| e.descargado = true)
+    }
+
+    /// Repite la comprobación justo antes de usar los archivos.
+    fn verificar_archivos(&self, f: &Ficha, v: &Version) -> Result<()> {
+        for a in v.archivos() {
+            let ruta = self.ruta_local(f, v, &a.nombre);
+            if !ruta.is_file() || suma(&ruta)? != a.sha256 {
+                self.cambiar(|e| e.descargado = false)?;
+                return aviso("Falta la descarga o cambió desde que se comprobó. Vuelve a descargarla antes de seguir.");
+            }
+        }
+        Ok(())
+    }
+
+    // --- 5. Desbloquear -----------------------------------------------------------------
+
+    pub fn desbloquear(&self, frase: &str) -> Result<EstadoDesbloqueo> {
+        let _t = self.turno()?;
+        if frase != FRASE_BORRAR {
+            return aviso(format!("Escribe {FRASE_BORRAR} para confirmar que se borrará todo el celular."));
+        }
+        let (d, f, v) = self.plan()?;
+        if f.desbloqueo != Some(Desbloqueo::Comando) {
+            return aviso("Este modelo se desbloquea con la herramienta oficial de su fabricante.");
+        }
+        self.verificar_archivos(&f, &v)?;
+        let pendientes: Vec<_> = self.revisar_interno()?.into_iter().filter(|r| r.resultado != Resultado::Bien).map(|r| r.titulo).collect();
+        if !pendientes.is_empty() {
+            return aviso(format!("Todavía falta resolver: {}.", pendientes.join(", ")));
+        }
+        self.a_fastboot(&d.serie)?;
+        if self.leer_bootloader(&d.serie)? == EstadoDesbloqueo::Abierto {
+            self.cambiar(|e| e.desbloqueado = true)?;
+            return Ok(EstadoDesbloqueo::Abierto);
+        }
+        let args: Vec<&str> = f.comando_desbloqueo.iter().map(String::as_str).collect();
+        // Algunos celulares no responden hasta que la persona confirma en la pantalla.
+        let s = self.dirigida(Programa::Fastboot, &d.serie, &args, Some(Duration::from_secs(180)))?;
+        Self::exigir_ok(s, "El celular rechazó el desbloqueo.")?;
+        Ok(EstadoDesbloqueo::Desconocido)
+    }
+
+    fn leer_bootloader(&self, serie: &str) -> Result<EstadoDesbloqueo> {
+        for variable in ["unlocked", "securestate"] {
+            let s = self.dirigida(Programa::Fastboot, serie, &["getvar", variable], CORTO)?;
+            match disp::bootloader_abierto(&s.texto) {
+                Some(true) => return Ok(EstadoDesbloqueo::Abierto),
+                Some(false) => return Ok(EstadoDesbloqueo::Cerrado),
+                None => {}
+            }
+        }
+        Ok(EstadoDesbloqueo::Desconocido)
+    }
+
+    pub fn verificar_desbloqueo(&self) -> Result<EstadoDesbloqueo> {
+        let _t = self.turno()?;
+        let d = self.dispositivo()?;
+        let estado = match self.modo(&d.serie)? {
+            Some(Modo::Fastboot) => self.leer_bootloader(&d.serie)?,
+            Some(Modo::Android) => match self.leer(&d.serie)?.desbloqueado {
+                Some(true) => EstadoDesbloqueo::Abierto,
+                Some(false) => EstadoDesbloqueo::Cerrado,
+                None => EstadoDesbloqueo::Desconocido,
+            },
+            Some(_) => EstadoDesbloqueo::Desconocido,
+            None => EstadoDesbloqueo::NoConectado,
+        };
+        if matches!(estado, EstadoDesbloqueo::Abierto | EstadoDesbloqueo::Cerrado) {
+            self.cambiar(|e| e.desbloqueado = estado == EstadoDesbloqueo::Abierto)?;
+        }
+        Ok(estado)
+    }
+
+    // --- 6. Instalar --------------------------------------------------------------------
+
+    pub fn preparar_recovery(&self, frase: &str, progreso: Progreso) -> Result<EntradaRecovery> {
+        let _t = self.turno()?;
+        if frase != FRASE_INSTALAR {
+            return aviso(format!("Escribe {FRASE_INSTALAR} para confirmar que se reemplazará el sistema."));
+        }
+        let (d, f, v) = self.plan()?;
+        {
+            // Al desbloquear en este mismo proceso ya se exigió todo esto; en los modelos que
+            // se desbloquean fuera de la app, este es el primer punto donde se puede exigir.
+            let e = self.estado();
+            if CONFIRMACIONES.iter().any(|c| !e.confirmadas.contains(*c)) {
+                return aviso("Faltan confirmaciones en la lista de revisión.");
+            }
+            if !catalogo::modelo_coincide(&f, &d) && e.modelo_elegido.is_none() {
+                return aviso("Falta confirmar el modelo exacto.");
+            }
+        }
+        if d.bateria.is_none_or(|b| b < BATERIA_MINIMA) {
+            return aviso("La última lectura de batería era demasiado baja. Cárgalo y repite la revisión.");
+        }
+        progreso("Comprobando los archivos", 0, 4);
+        self.verificar_archivos(&f, &v)?;
+        progreso("Entrando al modo fastboot", 1, 4);
+        self.a_fastboot(&d.serie)?;
+        if self.leer_bootloader(&d.serie)? != EstadoDesbloqueo::Abierto {
+            self.cambiar(|e| e.desbloqueado = false)?;
+            return aviso("El celular no confirma que esté desbloqueado, así que no se escribió nada.");
+        }
+        self.cambiar(|e| e.desbloqueado = true)?;
+        if !v.previas.is_empty() {
+            progreso("Escribiendo el arranque", 2, 4);
+            for (particion, a) in f.particiones_previas.iter().zip(&v.previas) {
+                let img = self.ruta_local(&f, &v, &a.nombre).to_string_lossy().into_owned();
+                Self::exigir_ok(
+                    self.dirigida(Programa::Fastboot, &d.serie, &["flash", particion, &img], GRABAR)?,
+                    &format!("No se pudo escribir {particion}. No lo desconectes y vuelve a intentarlo."),
+                )?;
+            }
+            Self::exigir_ok(self.dirigida(Programa::Fastboot, &d.serie, &["reboot", "bootloader"], CORTO)?, "No se pudo reiniciar.")?;
+            // Dar tiempo a que se desconecte: si no, se vería todavía la conexión anterior.
+            std::thread::sleep(self.espera * 5);
+            self.esperar_modo(&d.serie, Modo::Fastboot, Duration::from_secs(60))?;
+        }
+        if let Some(a) = &v.vaciar_super {
+            progreso("Preparando el espacio del sistema", 2, 4);
+            let img = self.ruta_local(&f, &v, &a.nombre).to_string_lossy().into_owned();
+            Self::exigir_ok(self.dirigida(Programa::Fastboot, &d.serie, &["wipe-super", "--slot=all", &img], GRABAR)?, "No se pudo preparar el espacio.")?;
+        }
+        progreso("Enviando el modo de recuperación", 3, 4);
+        let img = self.ruta_local(&f, &v, &v.recovery.nombre).to_string_lossy().into_owned();
+        let args: Vec<&str> = match f.entrada_recovery {
+            EntradaRecovery::Arrancar => vec!["boot", &img],
+            EntradaRecovery::Comando | EntradaRecovery::Manual => vec!["flash", &f.particion_recovery, &img],
+        };
+        Self::exigir_ok(self.dirigida(Programa::Fastboot, &d.serie, &args, GRABAR)?, "No se pudo escribir el modo de recuperación. No lo desconectes y vuelve a intentarlo.")?;
+        self.cambiar(|e| e.recovery_lista = true)?;
+        if f.entrada_recovery == EntradaRecovery::Comando {
+            Self::exigir_ok(self.dirigida(Programa::Fastboot, &d.serie, &["reboot", "recovery"], CORTO)?, "El modo de recuperación quedó escrito, pero no se pudo reiniciar.")?;
+        }
+        progreso("Listo", 4, 4);
+        Ok(f.entrada_recovery)
+    }
+
+    /// Dónde está el celular ahora mismo; la interfaz lo consulta mientras espera.
+    pub fn modo_actual(&self) -> Result<Option<Modo>> {
+        let _t = self.turno()?;
+        self.modo(&self.dispositivo()?.serie)
+    }
+
+    pub fn instalar_sistema(&self, progreso: Progreso) -> Result<FinInstalacion> {
+        let _t = self.turno()?;
+        let (d, f, v) = self.plan()?;
+        if !self.estado().recovery_lista {
+            return aviso("Primero hay que preparar el modo de recuperación.");
+        }
+        if self.modo(&d.serie)? != Some(Modo::Sideload) {
+            return aviso("En el celular elige «Apply update» y luego «Apply from ADB».");
+        }
+        progreso("Comprobando los archivos", 0, 100);
+        self.verificar_archivos(&f, &v)?;
+        let zip = self.ruta_local(&f, &v, &v.sistema.nombre).to_string_lossy().into_owned();
+        let mut ultimo = 0;
+        // Sin límite de tiempo: cortar aquí dejaría el sistema a medias.
+        let s = self.h.ejecutar(Programa::Adb, &["-s", &d.serie, "sideload", &zip], None, &mut |l| {
+            if let Some(p) = disp::porcentaje(l) {
+                ultimo = p;
+                progreso("Instalando el sistema", p.into(), 100);
+            }
+        })?;
+        let fin = resultado_sideload(&s, ultimo)?;
+        progreso("Listo", 100, 100);
+        if fin == FinInstalacion::Completa {
+            self.terminar()?;
+        }
+        Ok(fin)
+    }
+
+    /// La persona confirma que el celular muestra la instalación como correcta.
+    pub fn terminar(&self) -> Result<()> {
+        if !self.estado().recovery_lista {
+            return aviso("Todavía no se ha instalado nada.");
+        }
+        self.cambiar(|e| e.instalado = true)
+    }
+}
+
+/// Según la guía oficial, adb puede acabar en 47 % con un error de lectura aunque todo
+/// saliera bien. En ese caso no se afirma nada: decide la pantalla del celular.
+fn resultado_sideload(s: &Salida, ultimo: u8) -> Result<FinInstalacion> {
+    if s.texto.contains("Total xfer:") {
+        return Ok(FinInstalacion::Completa);
+    }
+    let normal = ["Success", "No error", "Undefined error: 0"].iter().any(|m| s.texto.contains(&format!("failed to read command: {m}")));
+    if s.ok || (normal && ultimo >= 40) {
+        return Ok(FinInstalacion::MirarCelular);
+    }
+    aviso("La instalación se interrumpió. No apagues el celular: vuelve a elegir «Apply from ADB» y repítela.")
+}
+
+pub fn suma(ruta: &Path) -> Result<String> {
+    let mut f = std::fs::File::open(ruta)?;
+    let mut h = Sha256::new();
+    let mut bloque = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut bloque)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&bloque[..n]);
+    }
+    Ok(format!("{:x}", h.finalize()))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpreta_el_final_de_la_instalacion() {
+        let s = |ok, t: &str| Salida { ok, texto: t.into() };
+        assert_eq!(resultado_sideload(&s(true, "Total xfer: 1.00x"), 94).unwrap(), FinInstalacion::Completa);
+        assert_eq!(resultado_sideload(&s(false, "adb: failed to read command: Success"), 47).unwrap(), FinInstalacion::MirarCelular);
+        assert!(resultado_sideload(&s(false, "adb: failed to read command: No error"), 3).is_err());
+        assert!(resultado_sideload(&s(false, "error: closed"), 47).is_err());
+    }
+}
