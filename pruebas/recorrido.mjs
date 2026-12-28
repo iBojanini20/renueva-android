@@ -45,6 +45,7 @@ let mal=0;try{
  await empezar('samsung');await clic('Aligerar este celular');await titulo('Aligerar tu celular');await foto('15-aligerar');
  await ev(`[...document.querySelectorAll('.lista label')].find(l=>l.innerText.startsWith('Bixby')).click()`);await clic('Aligerar');
  await titulo('Tu celular quedó más ligero');await foto('16-aligerado');console.log('aligerar:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | '));
+ await clic('Guardar un respaldo en Documentos');await hasta(`document.body.innerText.includes('Respaldo guardado')`);console.log('respaldo OK');
  await clic('Hacer prueba de velocidad');await titulo('Comprobado: tu celular está optimizado');await foto('19-prueba');console.log('prueba:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | ').slice(0,170));
  await clic('Volver');await titulo('Aligerar tu celular');await clic('Deshacer los cambios');await titulo('Todo volvió a como estaba');console.log('OK deshacer');await clic('Volver al inicio');await titulo(inicio);
  for(const[s,t]of[['samsung','Renueva no puede instalarlo por ti'],['sin_sistema','Tu celular no es compatible']]){await empezar(s);await titulo(t);await foto('10-'+s);console.log('OK',s);await clic('Volver al inicio');await titulo(inicio)}

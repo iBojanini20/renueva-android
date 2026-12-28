@@ -76,3 +76,20 @@ fn la_prueba_confirma_la_optimizacion() {
     assert!(r.iter().all(|a| a.optimizada), "tras optimizar, el núcleo está en modo rápido");
     assert!(r.iter().all(|a| a.ms.unwrap() <= 300), "optimizadas abren rápido en la simulación");
 }
+
+#[test]
+fn guarda_una_hoja_de_recuperacion_legible() {
+    let sim = Simulador::nuevo(Escenario::Samsung, Duration::ZERO);
+    let dir = tempfile::tempdir().unwrap();
+    let s = abrir(&sim, dir.path());
+    sim.tocar();
+    s.detectar().unwrap();
+    s.aligerar(&lista(&["com.facebook.system"]), false, false, false, &mut |_, _, _| {}).unwrap();
+    // El .txt junto al registro se escribe solo, con el comando para reactivar.
+    let txt = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "txt")).unwrap();
+    assert!(std::fs::read_to_string(&txt).unwrap().contains("adb shell pm enable --user 0 com.facebook.system"));
+    // Y se puede exportar a una carpeta elegida.
+    let ruta = s.exportar_respaldo(&dir.path().join("export")).unwrap();
+    assert!(ruta.ends_with("respaldo-aligerar.txt"));
+    assert!(std::fs::read_to_string(&ruta).unwrap().contains("Instalador de Facebook"));
+}

@@ -144,6 +144,37 @@ impl Registro {
     }
 }
 
+/// Hoja de recuperación legible: qué cambió «Aligerar» y los comandos exactos para deshacerlo a mano,
+/// por si Renueva ya no está. Pensada para abrirse con el Bloc de notas.
+pub fn respaldo_texto(serie: &str, r: &Registro) -> String {
+    let mut s = String::new();
+    s.push_str("Hoja de recuperación de «Aligerar» (Renueva)\n");
+    s.push_str(&format!("Celular: {serie}\n"));
+    s.push_str("Guarda este archivo: te dice cómo dejar el celular como estaba, aunque Renueva ya no esté.\n");
+    if r.cambios() == 0 {
+        s.push_str("\nNo hay cambios que deshacer.\n");
+        return s;
+    }
+    if !r.desactivadas.is_empty() {
+        s.push_str("\nAplicaciones desactivadas. Para reactivarlas, conecta el celular por USB con la\n");
+        s.push_str("depuración activada y ejecuta cada línea con adb:\n\n");
+        for p in &r.desactivadas {
+            let nombre = app(p).map_or(p.as_str(), |a| a.nombre);
+            s.push_str(&format!("  {nombre} ({p})\n    adb shell pm enable --user 0 {p}\n"));
+        }
+    }
+    if !r.animaciones.is_empty() {
+        s.push_str("\nAnimaciones cambiadas. Para restaurarlas:\n\n");
+        for (clave, valor) in &r.animaciones {
+            match valor {
+                Some(v) => s.push_str(&format!("  {clave}: antes {v}\n    adb shell settings put global {clave} {v}\n")),
+                None => s.push_str(&format!("  {clave}: antes no tenía valor\n    adb shell settings delete global {clave}\n")),
+            }
+        }
+    }
+    s
+}
+
 pub fn paquetes(texto: &str) -> BTreeSet<String> {
     texto.lines().filter_map(|l| l.trim().strip_prefix("package:")).map(|p| p.trim().to_string()).collect()
 }
@@ -185,6 +216,19 @@ mod tests {
                 assert!(!a.paquete.contains(p), "{} es esencial", a.paquete);
             }
         }
+    }
+
+    #[test]
+    fn la_hoja_de_recuperacion_dice_como_restaurar() {
+        let mut r = Registro::default();
+        r.desactivadas.insert("com.facebook.system".into());
+        r.animaciones.insert("window_animation_scale".into(), Some("1.0".into()));
+        r.animaciones.insert("animator_duration_scale".into(), None);
+        let t = respaldo_texto("SERIE123", &r);
+        assert!(t.contains("adb shell pm enable --user 0 com.facebook.system"));
+        assert!(t.contains("Instalador de Facebook"));
+        assert!(t.contains("adb shell settings put global window_animation_scale 1.0"));
+        assert!(t.contains("adb shell settings delete global animator_duration_scale"));
     }
 
     #[test]

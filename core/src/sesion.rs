@@ -818,7 +818,27 @@ impl Sesion {
         let nueva = ruta.with_extension("nuevo");
         std::fs::write(&nueva, datos)?;
         std::fs::rename(nueva, ruta)?;
+        // Además, una hoja de recuperación legible junto al registro (no bloquea si falla).
+        let _ = std::fs::write(self.ruta_respaldo(serie), ligero::respaldo_texto(serie, r));
         Ok(())
+    }
+
+    fn ruta_respaldo(&self, serie: &str) -> PathBuf {
+        self.ruta_registro(serie).with_extension("txt")
+    }
+
+    /// Guarda en `destino` una hoja de recuperación legible: cómo deshacer «Aligerar» a mano.
+    pub fn exportar_respaldo(&self, destino: &Path) -> Result<PathBuf> {
+        let _t = self.turno()?;
+        let d = self.encendido()?;
+        let r = self.leer_registro(&d.serie)?;
+        if r.cambios() == 0 {
+            return aviso("Todavía no hay cambios de «Aligerar» que respaldar.");
+        }
+        std::fs::create_dir_all(destino)?;
+        let ruta = destino.join("respaldo-aligerar.txt");
+        std::fs::write(&ruta, ligero::respaldo_texto(&d.serie, &r))?;
+        Ok(ruta)
     }
 
     /// Paquetes instalados o, con `-d` y `-e`, solo los desactivados o activos.

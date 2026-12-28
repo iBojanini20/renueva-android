@@ -426,12 +426,18 @@ function aligerado() {
 }
 
 function resultado(r, deshecho) {
+  const guardado = h('div');
   mostrar(APARTE,
     h('h1', {}, deshecho ? (r.fallidas.length ? 'Quedaron cambios por deshacer' : 'Todo volvió a como estaba') : (r.hechas.length ? 'Tu celular quedó más ligero' : 'No se hizo ningún cambio')),
     r.liberado ? h('p', {}, `Se liberaron ${gb(r.liberado)}.`) : null,
     r.hechas.length ? aviso('', deshecho ? 'Se restauró:' : 'Listo:', h('ul', {}, r.hechas.map((x) => h('li', {}, x)))) : null,
     r.fallidas.length ? aviso('ojo', 'El celular no lo permitió:', h('ul', {}, r.fallidas.map((x) => h('li', {}, x)))) : null,
     deshecho ? null : h('p', {}, 'Reinícialo una vez para que se note. Si echas algo de menos, vuelve aquí y deshaz los cambios; hazlo desde este mismo computador.'),
+    deshecho ? null : h('p', { class: 'suave' }, 'Renueva guardó una hoja de recuperación con cómo volver todo atrás, por si cierras la app. Puedes guardar una copia a la mano:'),
+    deshecho ? null : h('div', { class: 'fila' }, boton('Guardar un respaldo en Documentos', () => hacer(async () => {
+      guardado.replaceChildren(aviso('', 'Respaldo guardado en ' + await invoke('exportar_respaldo')));
+    }))),
+    guardado,
     h('div', { class: 'fila' }, boton('Volver a la lista', aligerado, 'principal'), deshecho ? null : boton('Hacer prueba de velocidad', prueba)));
   celular(deshecho ? ['', '  Como antes.'] : ['', '  Más ligero.', '', '  Reiníciame', '  una vez.']);
 }

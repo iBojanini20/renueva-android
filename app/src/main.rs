@@ -292,6 +292,17 @@ async fn deshacer(app: AppHandle) -> Respuesta<Informe> {
 }
 
 #[tauri::command]
+async fn exportar_respaldo(app: AppHandle) -> Respuesta<String> {
+    let simulado = copia(&app.state::<App>().simulador).is_some();
+    let base = if simulado {
+        datos(&app)?.join("simulacion")
+    } else {
+        app.path().document_dir().map_err(|e| e.to_string())?.join("Renueva")
+    };
+    con(app, move |s, _| s.exportar_respaldo(&base).map(|p| p.display().to_string())).await
+}
+
+#[tauri::command]
 async fn probar_optimizacion(app: AppHandle) -> Respuesta<Vec<PruebaApp>> {
     con(app, |s, a| s.probar_optimizacion(&mut avisar(a))).await
 }
@@ -336,7 +347,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             iniciar, instalar_herramientas, detectar, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
-            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, probar_optimizacion, diagnostico_usb, abrir_administrador, tocar, abrir_enlace
+            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, exportar_respaldo, probar_optimizacion, diagnostico_usb, abrir_administrador, tocar, abrir_enlace
         ])
         .run(tauri::generate_context!());
     if let Err(e) = r {

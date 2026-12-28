@@ -63,6 +63,7 @@ mejora primero lo seguro y prepara esa prueba real.
 
 ## Diario
 
+- **2026-12-28:** día 3 — hoja de recuperación de «Aligerar»: un `.txt` legible (junto al registro y exportable a Documentos) con los comandos adb para deshacerlo a mano, aunque Renueva no esté.
 - **2026-12-28:** día 2 — asistente de controladores USB: diagnostica qué ve Windows (`Get-PnpDevice`) y guía con los controladores de Google, el Administrador de dispositivos y Zadig para fastboot.
 - **2026-12-28:** plan de la semana en marcha; lista de «Aligerar» ampliada con más paquetes conocidos.
 - **2026-12-28:** botón «Hacer prueba de velocidad» tras optimizar: mide el arranque de las apps del núcleo y confirma el modo rápido.
