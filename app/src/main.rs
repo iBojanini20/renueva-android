@@ -4,9 +4,12 @@ use renueva_core::catalogo::{Compatibilidad, EntradaRecovery, Oficial};
 use renueva_core::dispositivo::Modo;
 use renueva_core::herramientas::{self, Reales};
 use renueva_core::ligero::{Analisis, Informe};
-use renueva_core::sesion::{Deteccion, EstadoDesbloqueo, FinInstalacion, Revision, Sesion};
-use renueva_core::simulador::{Escenario, Simulador};
+use renueva_core::propio::Examen;
+use renueva_core::sesion::{Deteccion, Elegido, EstadoDesbloqueo, FinInstalacion, Revision, Sesion};
+use renueva_core::simulador::{zip_propio, Escenario, Simulador};
+use renueva_core::sistemas::Busqueda;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -19,6 +22,10 @@ struct App {
     sesion: Mutex<Option<Arc<Sesion>>>,
     simulador: Mutex<Option<Simulador>>,
     guia: Mutex<Option<String>>,
+    /// Páginas de los sistemas encontrados, por identificador.
+    guias: Mutex<HashMap<String, String>>,
+    /// Archivo que eligió la persona en la ventana de Windows.
+    propio: Mutex<Option<PathBuf>>,
 }
 
 fn guardar<T>(m: &Mutex<T>, v: T) {
@@ -68,6 +75,8 @@ async fn iniciar(app: AppHandle, simulacion: Option<Escenario>) -> Respuesta<boo
         let estado = app.state::<App>();
         let error = |e: renueva_core::Error| e.to_string();
         guardar(&estado.guia, None);
+        guardar(&estado.guias, HashMap::new());
+        guardar(&estado.propio, None);
         if let Some(e) = simulacion {
             let carpeta = base.join("simulacion");
             if carpeta.is_dir() {
@@ -119,6 +128,75 @@ async fn compatibilidad(app: AppHandle) -> Respuesta<Compatibilidad> {
     let c = con(app.clone(), |s, _| s.compatibilidad()).await?;
     guardar(&app.state::<App>().guia, c.guia.clone());
     Ok(c)
+}
+
+#[tauri::command]
+async fn sistemas(app: AppHandle) -> Respuesta<Busqueda> {
+    let b = con(app.clone(), |s, _| s.sistemas()).await?;
+    let guias = b.opciones.iter().filter_map(|o| Some((o.id.clone(), o.guia.clone()?))).collect();
+    guardar(&app.state::<App>().guias, guias);
+    Ok(b)
+}
+
+#[tauri::command]
+async fn elegido(app: AppHandle) -> Respuesta<Elegido> {
+    con(app, |s, _| s.elegido()).await
+}
+
+#[tauri::command]
+async fn elegir_sistema(app: AppHandle, id: String) -> Respuesta<Elegido> {
+    con(app, move |s, _| s.elegir_sistema(&id)).await
+}
+
+#[derive(Serialize)]
+struct Propio {
+    nombre: String,
+    bytes: u64,
+    examen: Examen,
+    /// Suma que venía en un archivo al lado del ZIP, si la hay.
+    suma: Option<String>,
+}
+
+/// Abre la ventana de Windows para elegir un ZIP. La ruta se queda aquí: la interfaz no puede
+/// pedir que se lea un archivo cualquiera. En simulación se usa un ZIP de mentira.
+#[tauri::command]
+async fn elegir_archivo(app: AppHandle, ventana: tauri::WebviewWindow) -> Respuesta<Option<Propio>> {
+    let simulado = copia(&app.state::<App>().simulador).is_some();
+    let base = datos(&app)?.join("simulacion");
+    con(app, move |s, a| {
+        let ruta = if simulado {
+            let ruta = base.join("MiSistema-sargo.zip");
+            std::fs::write(&ruta, zip_propio("sargo", &["boot", "system", "vendor"]))?;
+            std::fs::write(base.join("MiSistema-sargo.zip.sha256sum"), renueva_core::sesion::suma(&ruta)?)?;
+            Some(ruta)
+        } else {
+            rfd::FileDialog::new().set_parent(&ventana).set_title("Elige el ZIP del sistema").add_filter("Sistema en ZIP", &["zip"]).pick_file()
+        };
+        let Some(ruta) = ruta else { return Ok(None) };
+        let examen = s.examinar_propio(&ruta)?;
+        let suma = ["sha256sum", "sha256"].iter().find_map(|e| {
+            let mut n = ruta.clone().into_os_string();
+            n.push(format!(".{e}"));
+            let n = PathBuf::from(n);
+            let corto = std::fs::metadata(&n).is_ok_and(|m| m.len() < 4096);
+            corto.then(|| std::fs::read_to_string(n).ok()).flatten().and_then(|t| renueva_core::propio::leer_suma(&t))
+        });
+        let p = Propio {
+            nombre: ruta.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            bytes: std::fs::metadata(&ruta)?.len(),
+            examen,
+            suma,
+        };
+        guardar(&a.state::<App>().propio, Some(ruta));
+        Ok(Some(p))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn usar_propio(app: AppHandle, suma: String) -> Respuesta<Elegido> {
+    let ruta = copia(&app.state::<App>().propio).ok_or("Primero elige el archivo.")?;
+    con(app, move |s, a| s.usar_propio(&ruta, &suma, &mut avisar(a))).await
 }
 
 #[tauri::command]
@@ -203,8 +281,8 @@ async fn analizar(app: AppHandle) -> Respuesta<Analisis> {
 }
 
 #[tauri::command]
-async fn aligerar(app: AppHandle, paquetes: Vec<String>, animaciones: bool, caches: bool) -> Respuesta<Informe> {
-    con(app, move |s, a| s.aligerar(&paquetes, animaciones, caches, &mut avisar(a))).await
+async fn aligerar(app: AppHandle, paquetes: Vec<String>, animaciones: bool, caches: bool, optimizar: bool) -> Respuesta<Informe> {
+    con(app, move |s, a| s.aligerar(&paquetes, animaciones, caches, optimizar, &mut avisar(a))).await
 }
 
 #[tauri::command]
@@ -222,13 +300,14 @@ fn tocar(estado: State<App>) -> Respuesta<&'static str> {
 #[tauri::command]
 fn abrir_enlace(estado: State<App>, cual: &str) -> Respuesta<()> {
     let guia = copia(&estado.guia);
+    let guias = copia(&estado.guias);
     let url = match cual {
         "licencia" => "https://developer.android.com/studio/terms",
         "controladores" => "https://developer.android.com/studio/run/oem-usb",
         "motorola" => "https://motorola-global-portal.custhelp.com/app/standalone/bootloader/unlock-your-device-a",
         "xiaomi" => "https://en.miui.com/unlock/download_en.html",
         "guia" => guia.as_deref().ok_or("No hay una guía para este modelo.")?,
-        _ => return Err("Enlace desconocido.".into()),
+        _ => cual.strip_prefix("sistema-").and_then(|id| guias.get(id)).ok_or("Enlace desconocido.")?,
     };
     open::that(url).map_err(|e| e.to_string())
 }
@@ -239,7 +318,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             iniciar, instalar_herramientas, detectar, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
-            terminar, analizar, aligerar, deshacer, tocar, abrir_enlace
+            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, tocar, abrir_enlace
         ])
         .run(tauri::generate_context!());
     if let Err(e) = r {

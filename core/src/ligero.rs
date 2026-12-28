@@ -69,6 +69,19 @@ pub fn app(paquete: &str) -> Option<&'static App> {
     APPS.iter().find(|a| a.paquete == paquete)
 }
 
+/// Partes del sistema que más se notan en el arranque y el uso diario. «Optimizar» recompila solo
+/// estas, para que tarde poco y mejore justo lo que la persona siente. Se busca por fragmento del
+/// nombre porque cambia según el fabricante; nunca desactiva nada, solo recompila.
+pub const NUCLEO: &[&str] = &[
+    "systemui", "launcher", "settings", "dialer", "incallui", "contacts",
+    "mms", "messaging", "inputmethod", "honeyboard", "camera", "gallery", "webview",
+];
+
+/// ¿Vale la pena optimizar este paquete por su efecto en el rendimiento?
+pub fn es_nucleo(paquete: &str) -> bool {
+    NUCLEO.iter().any(|k| paquete.contains(k))
+}
+
 pub const ANIMACIONES: [&str; 3] = ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"];
 /// La mitad de lo normal: se siente más ágil sin que nada aparezca de golpe.
 pub const ANIMACION_RAPIDA: &str = "0.5";
@@ -150,6 +163,16 @@ mod tests {
             for p in ["com.android.", "com.google.android.gms", "com.google.android.gsf", "launcher", "dialer", "telephony", "messaging", "contacts", "inputmethod", "honeyboard", "systemui", "settings", "knox"] {
                 assert!(!a.paquete.contains(p), "{} es esencial", a.paquete);
             }
+        }
+    }
+
+    #[test]
+    fn el_nucleo_son_partes_del_sistema() {
+        for p in ["com.android.systemui", "com.sec.android.app.launcher", "com.samsung.android.dialer", "com.android.settings", "com.google.android.inputmethod.latin", "com.sec.android.app.camera"] {
+            assert!(es_nucleo(p), "{p} debería ser núcleo");
+        }
+        for p in ["com.facebook.katana", "com.microsoft.skydrive", "com.netflix.mediaclient", "com.samsung.android.bixby.agent"] {
+            assert!(!es_nucleo(p), "{p} no es núcleo");
         }
     }
 

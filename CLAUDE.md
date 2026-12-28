@@ -13,6 +13,7 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 - `core/`: el motor, sin interfaz. `sesion.rs` es el flujo y sus bloqueos; `catalogo.rs`, la
   compatibilidad; `dispositivo.rs`, la lectura de adb y fastboot; `simulador.rs`, el celular de mentira.
   `ligero.rs` tiene la lista cerrada de aplicaciones que se pueden desactivar.
+  `sistemas.rs` busca en la lista cerrada de otros proyectos; `propio.rs` examina el ZIP de la persona.
 - `app/`: órdenes de Tauri que conectan el motor con la interfaz.
 - `ui/`: HTML, CSS y JavaScript sin dependencias.
 - `pruebas/recorrido.mjs`: conduce la app real por todos los casos simulados y toma capturas.
@@ -30,6 +31,14 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 
 - Aligerar solo desactiva paquetes de `ligero::APPS`, nunca los borra, y anota cada cambio antes de
   hacerlo. No añadir un paquete sin saber qué función tiene y qué depende de él.
+- «Optimizar» recompila solo el núcleo del sistema (`ligero::NUCLEO`) con `pm compile -m speed`, para que
+  tarde poco; no desactiva ni borra nada y, como vaciar cachés, no se anota para deshacer. Para ampliar o
+  reducir qué se optimiza, editar `NUCLEO`, nunca compilar paquetes al azar.
+
+- Un proyecto nuevo en `sistemas.rs` necesita servidor propio y estable. Solo es automático si publica
+  SHA-256 y se instala igual que LineageOS; si no, se enlaza su guía. No buscar sistemas al azar en GitHub.
+- Un ZIP propio solo se usa con su SHA-256, para el modelo exacto y sin particiones fuera de la lista de
+  `propio.rs`. El arranque y la recuperación siguen siendo los oficiales de LineageOS.
 
 ## Comprobar
 

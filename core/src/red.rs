@@ -37,6 +37,15 @@ pub fn texto_opcional(url: &str) -> Result<Option<String>> {
     Err(ultimo.unwrap_or_else(|| Error::Red("sin respuesta".into())))
 }
 
+/// Tamaño que anuncia el servidor, sin bajar el archivo.
+pub fn tamano(url: &str) -> Result<u64> {
+    let r = agente().head(url).call().map_err(error)?;
+    r.header("Content-Length")
+        .and_then(|l| l.parse().ok())
+        .filter(|n| *n > 0)
+        .ok_or_else(|| Error::Red("el servidor no informó el tamaño del archivo".into()))
+}
+
 pub fn texto(url: &str) -> Result<String> {
     texto_opcional(url)?.ok_or_else(|| Error::Red("la página no existe".into()))
 }

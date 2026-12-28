@@ -14,6 +14,9 @@ pub trait Fuente: Send + Sync {
     /// Ficha de la wiki por nombre de archivo, sin extensión. `None` si no existe.
     fn ficha(&self, nombre: &str) -> Result<Option<String>>;
     fn versiones(&self, codigo: &str) -> Result<Option<String>>;
+    /// Página de otro proyecto. `None` si no existe.
+    fn pagina(&self, url: &str) -> Result<Option<String>>;
+    fn tamano(&self, url: &str) -> Result<u64>;
     fn bajar(&self, url: &str, destino: &Path, total: u64, progreso: &mut dyn FnMut(u64, u64) -> bool) -> Result<()>;
 }
 
@@ -27,6 +30,12 @@ impl Fuente for Oficial {
     }
     fn versiones(&self, codigo: &str) -> Result<Option<String>> {
         red::texto_opcional(&format!("https://download.lineageos.org/api/v2/devices/{codigo}/builds"))
+    }
+    fn pagina(&self, url: &str) -> Result<Option<String>> {
+        red::texto_opcional(url)
+    }
+    fn tamano(&self, url: &str) -> Result<u64> {
+        red::tamano(url)
     }
     fn bajar(&self, url: &str, destino: &Path, total: u64, progreso: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
         red::bajar(url, destino, total, progreso)

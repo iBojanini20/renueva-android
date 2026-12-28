@@ -19,9 +19,12 @@ const $ = (id) => document.getElementById(id);
 const zona = $('paso');
 let simulado = false;
 let compat = null;
+let sistema = null; // el que se eligió para instalar
 let vista = 0; // cambia con cada pantalla: descarta respuestas de pantallas anteriores
 let alAvanzar = null;
 let alTocar = null;
+let term = null; // terminal animado de la pantalla del celular
+let progresoActual = null;
 
 /** Crea elementos sin interpretar HTML: los textos pueden venir del celular o de internet. */
 function h(tipo, props = {}, ...hijos) {
@@ -45,6 +48,9 @@ function mostrar(paso, ...contenido) {
   vista++;
   alAvanzar = null;
   alTocar = null;
+  term?.detener();
+  term = null;
+  progresoActual = null;
   zona.replaceChildren(...contenido.filter(Boolean));
   zona.parentElement.scrollTop = 0;
   $('riel').replaceChildren(...PASOS.map((n, i) => {
@@ -58,6 +64,8 @@ function mostrar(paso, ...contenido) {
 }
 
 function fallo(e) {
+  term?.detener();
+  term = null;
   zona.querySelector('.aviso.mal.error')?.remove();
   const a = aviso('mal error', String(e));
   zona.append(a);
@@ -90,6 +98,35 @@ function barra() {
   return caja;
 }
 
+/** Convierte la pantalla del celular en un terminal animado durante las operaciones largas. */
+function trabajando(encabezado) {
+  const pant = $('pantalla');
+  pant.classList.add('terminal');
+  $('celular').disabled = true;
+  const hx = (n) => Array.from({ length: n }, () => ('0' + ((Math.random() * 256) | 0).toString(16)).slice(-2)).join(' ');
+  const quieto = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const hist = quieto ? ['  trabajando…'] : ['  init renueva'];
+  const render = () => {
+    const p = progresoActual;
+    const partes = [h('div', { class: 'term-cab' }, '> ' + (p?.texto || encabezado))];
+    hist.forEach((l) => partes.push(h('div', {}, l)));
+    if (p && p.total) {
+      const n = Math.max(0, Math.min(10, Math.round((p.hecho / p.total) * 10)));
+      partes.push(h('div', { class: 'term-barra' }, '█'.repeat(n) + '░'.repeat(10 - n) + ' ' + Math.round((p.hecho / p.total) * 100) + '%'));
+    }
+    partes.push(h('span', { class: 'term-cursor' }, '█'));
+    pant.replaceChildren(...partes);
+  };
+  const toks = ['sync', 'map', 'calc', 'link', 'pack', 'scan', 'emit', 'seed', 'hash', 'read'];
+  const id = quieto ? 0 : setInterval(() => {
+    hist.push(`  ${toks[(Math.random() * toks.length) | 0]} ${hx(1)}  ${hx(3)}  ${Math.random() < 0.8 ? 'ok' : '··'}`);
+    if (hist.length > 8) hist.shift();
+    render();
+  }, 150);
+  render();
+  term = { detener() { if (id) clearInterval(id); pant.classList.remove('terminal'); } };
+}
+
 /** Dibuja en el costado lo que la persona debería ver en su celular. */
 function celular(lineas, nota = '', tocable = false) {
   $('pantalla').replaceChildren(...lineas.map((l) => (l.startsWith('>') ? h('div', {}, h('mark', {}, l.slice(1))) : h('div', {}, l || ' '))));
@@ -103,18 +140,19 @@ $('celular').addEventListener('click', async () => {
   if (t && alTocar) alTocar();
 });
 $('reiniciar').addEventListener('click', inicio);
-listen('progreso', (e) => alAvanzar?.(e.payload));
+listen('progreso', (e) => { progresoActual = e.payload; alAvanzar?.(e.payload); });
 
 // --- Inicio ---------------------------------------------------------------------------
 
 function inicio() {
   simulado = false;
   compat = null;
+  sistema = null;
   $('titulo-celular').textContent = 'Tu celular';
   const sel = h('select', { 'aria-label': 'Situación que se simula' }, ESCENARIOS.map(([v, t]) => h('option', { value: v }, t)));
   mostrar(0,
     h('h1', {}, 'Dale un sistema nuevo a tu celular viejo'),
-    h('p', {}, 'Renueva te guía paso a paso para instalar LineageOS, un Android actualizado y sin aplicaciones de relleno.'),
+    h('p', {}, 'Renueva te guía paso a paso para instalar un Android actualizado y sin aplicaciones de relleno, como LineageOS, u otro sistema que elijas.'),
     aviso('ojo', 'El proceso borra todo el celular y, si algo falla, puede dejarlo inservible. Usa uno que puedas arriesgar.'),
     h('div', { class: 'fila' }, boton('Preparar mi celular', () => hacer(async () => {
       if (await invoke('iniciar', { simulacion: null })) conectar(); else herramientas();
@@ -191,44 +229,107 @@ function conectar(mensaje) {
 /** Retoma un proceso que ya había descargado los archivos. */
 async function continuar() {
   compat = await invoke('compatibilidad');
+  sistema = await invoke('elegido');
   const e = await invoke('verificar_desbloqueo');
   if (e === 'abierto') instalacion(); else desbloqueo();
 }
 
 // --- 2. Compatibilidad ----------------------------------------------------------------
 
+const FECHA_VIEJA = 365 * 24 * 3600 * 1000;
+
+/** Texto común a todas las opciones: versión, fecha y aviso si lleva tiempo sin novedades. */
+function datosDe(o) {
+  const vieja = o.fecha && Date.now() - Date.parse(o.fecha) > FECHA_VIEJA;
+  return [o.numero && o.numero !== o.fecha?.replaceAll('-', '') + '00' ? `Versión ${o.numero}` : null, o.fecha ? `publicada el ${o.fecha}` : null, vieja ? 'más de un año sin novedades' : null].filter(Boolean).join(' · ');
+}
+
 function compatibilidad() {
-  const v = mostrar(2, h('h1', {}, 'Buscando un sistema para tu modelo'), h('p', { class: 'suave' }, 'Consultando los datos oficiales de LineageOS.'));
+  const v = mostrar(2, h('h1', {}, 'Buscando un sistema para tu modelo'), h('p', { class: 'suave' }, 'Consultando LineageOS y otros proyectos conocidos. Puede tardar un minuto.'));
   hacer(async () => {
-    let c;
-    try { c = await invoke('compatibilidad'); } catch (e) {
+    let c, s;
+    try { c = await invoke('compatibilidad'); s = await invoke('sistemas'); } catch (e) {
       if (v === vista) zona.append(boton('Intentar de nuevo', compatibilidad, 'principal'));
       throw e;
     }
     if (v !== vista) return;
     compat = c;
-    const motivos = aviso(c.nivel === 'no' ? 'mal' : 'ojo', h('ul', {}, c.motivos.map((m) => h('li', {}, m))));
-    if (c.nivel === 'automatico') {
+    const directas = s.opciones.filter((o) => o.nivel === 'automatico');
+    const otras = s.opciones.filter((o) => o.nivel !== 'automatico');
+    const resto = [
+      otras.length ? h('h2', {}, directas.length ? 'Otros sistemas para tu modelo' : 'Sistemas que existen para tu modelo') : null,
+      otras.length ? h('p', { class: 'suave' }, 'Se instalan con la guía de cada proyecto, fuera de Renueva. Léela completa antes de empezar.') : null,
+      otras.length ? h('ul', { class: 'lista' }, otras.map((o) => h('li', {}, h('div', { class: 'otro' },
+        h('span', {}, h('strong', {}, o.nombre), h('span', { class: 'suave' }, o.detalle), datosDe(o) ? h('small', {}, datosDe(o)) : null),
+        enlace('Ver guía', `sistema-${o.id}`))))) : null,
+      s.sin_respuesta.length ? h('p', { class: 'suave' }, `No respondieron: ${s.sin_respuesta.join(', ')}. Puede que tengan algo para tu modelo.`) : null,
+      s.sin_respuesta.length ? h('div', { class: 'fila' }, boton('Volver a buscar', compatibilidad)) : null,
+    ];
+    if (directas.length) {
+      let id = directas[0].id;
       mostrar(2,
         h('h1', {}, 'Tu celular es compatible'),
-        h('dl', {},
-          h('dt', {}, 'Modelo'), h('dd', {}, `${c.ficha.marca} ${c.ficha.nombre}`),
-          h('dt', {}, 'Sistema'), h('dd', {}, `LineageOS ${c.version.numero}`),
-          h('dt', {}, 'Publicado'), h('dd', {}, c.version.fecha),
-          h('dt', {}, 'Descarga'), h('dd', {}, gb([c.version.sistema, c.version.recovery, ...c.version.previas].reduce((s, a) => s + a.bytes, c.version.vaciar_super?.bytes ?? 0)))),
-        aviso('ojo', 'Ten en cuenta: no trae Google Play, y algunas aplicaciones de bancos o de pagos pueden no funcionar.'),
-        h('div', { class: 'fila' }, boton('Continuar', revision, 'principal'), enlace('Ver la ficha oficial', 'guia')));
-      celular(['', '  LineageOS', `  ${c.version.numero}`, '', '  disponible']);
+        h('p', {}, `${c.ficha.marca} ${c.ficha.nombre}. Elige qué sistema quieres; Renueva lo instala paso a paso.`),
+        h('ul', { class: 'lista' }, directas.map((o, n) => h('li', {}, h('label', {},
+          h('input', { type: 'radio', name: 'sistema', value: o.id, checked: n === 0, onchange: () => { id = o.id; } }),
+          h('span', {}, h('strong', {}, o.nombre), h('span', { class: 'suave' }, o.detalle),
+            h('small', {}, `${datosDe(o)} · descarga de ${gb([o.version.sistema, o.version.recovery, ...o.version.previas].reduce((t, a) => t + a.bytes, o.version.vaciar_super?.bytes ?? 0))}`)))))),
+        aviso('ojo', 'Con cualquiera de ellos, algunas aplicaciones de bancos o de pagos pueden no funcionar.'),
+        h('div', { class: 'fila' }, boton('Continuar', () => hacer(async () => { sistema = await invoke('elegir_sistema', { id }); revision(); }), 'principal'), enlace('Ver la ficha oficial', 'guia')),
+        h('h2', {}, '¿Tienes tu propio sistema?'),
+        h('p', { class: 'suave' }, 'Usa un ZIP que ya descargaste o que creaste tú. Renueva comprueba que sea para este modelo.'),
+        h('div', { class: 'fila' }, boton('Usar mi archivo', propio)),
+        ...resto);
+      celular(['', '  Compatible', '', `  ${directas.length} para`, '  elegir']);
     } else {
+      const titulo = c.nivel === 'guia' || otras.length ? 'Renueva no puede instalarlo por ti' : 'Tu celular no es compatible';
       mostrar(2,
-        h('h1', {}, c.nivel === 'guia' ? 'Renueva no puede instalarlo por ti' : 'Tu celular no es compatible'),
-        motivos,
-        h('p', {}, c.nivel === 'guia' ? 'La wiki de LineageOS tiene información sobre este modelo, pero hay que seguirla a mano y con cuidado.' : 'Instalar un sistema hecho para otro modelo puede dañarlo, así que Renueva se detiene aquí.'),
+        h('h1', {}, titulo),
+        aviso(c.nivel === 'no' ? 'mal' : 'ojo', h('ul', {}, c.motivos.map((m) => h('li', {}, m)))),
+        otras.length ? null : h('p', {}, 'Instalar un sistema hecho para otro modelo puede dañarlo, así que Renueva se detiene aquí.'),
         h('p', {}, 'Lo que sí puedes hacer es aligerarlo: quitar del medio aplicaciones de relleno y agilizarlo, sin borrar nada y con opción de deshacer.'),
-        h('div', { class: 'fila' }, boton('Aligerar este celular', aligerado, 'principal'), c.guia ? enlace('Abrir la página oficial', 'guia') : null, boton('Probar con otro celular', () => conectar())));
+        h('div', { class: 'fila' }, boton('Aligerar este celular', aligerado, 'principal'), boton('Probar con otro celular', () => conectar())),
+        ...resto);
       celular(['', '  Sin cambios.']);
     }
   });
+}
+
+/** El sistema lo trae la persona en un ZIP. */
+function propio() {
+  const res = h('div', { class: 'grupo' });
+  const b = barra();
+  const parar = h('button', { hidden: true, onclick: () => invoke('cancelar') }, 'Cancelar');
+  parar.dataset.siempre = '1';
+  mostrar(2,
+    h('h1', {}, 'Usar mi propio sistema'),
+    h('p', {}, `Elige el ZIP del sistema para ${compat.ficha.marca} ${compat.ficha.nombre} (${compat.ficha.codigo}), sin descomprimirlo.`),
+    aviso('ojo', 'Renueva comprueba que sea para tu modelo y que no toque partes delicadas, pero no puede saber si es honesto: un sistema malicioso vería todo lo que hagas. Usa solo uno de alguien en quien confíes.'),
+    h('div', { class: 'fila' }, boton('Elegir archivo', () => hacer(async () => {
+      res.replaceChildren();
+      const p = await invoke('elegir_archivo');
+      if (p) mostrarArchivo(p);
+    }), 'principal'), boton('Volver', compatibilidad)),
+    res, h('div', { class: 'fila' }, parar), b);
+  alAvanzar = alAvanzarDe(b);
+  celular(['', '  Sin cambios.']);
+
+  function mostrarArchivo(p) {
+    const suma = h('input', { type: 'text', autocomplete: 'off', spellcheck: false, value: p.suma ?? '', class: 'suma' });
+    res.replaceChildren(
+      h('dl', {},
+        h('dt', {}, 'Archivo'), h('dd', {}, p.nombre),
+        h('dt', {}, 'Tamaño'), h('dd', {}, gb(p.bytes)),
+        p.examen.android ? [h('dt', {}, 'Android'), h('dd', {}, p.examen.android)] : [],
+        p.examen.fecha_parche ? [h('dt', {}, 'Seguridad'), h('dd', {}, `parches hasta ${p.examen.fecha_parche}`)] : []),
+      h('label', { class: 'campo' }, 'Suma SHA-256 del archivo', suma),
+      h('p', { class: 'suave' }, p.suma ? 'La encontramos junto al ZIP. Compárala con la que publica el autor.' : 'Cópiala de la página donde bajaste el sistema. Son 64 letras y números y sirve para saber si llegó completo.'),
+      h('div', { class: 'fila' }, boton('Comprobar y usar', () => {
+        parar.hidden = false;
+        trabajando('comprobando archivo');
+        hacer(async () => { sistema = await invoke('usar_propio', { suma: suma.value }); revision(); }).finally(() => { parar.hidden = true; });
+      }, 'principal')));
+  }
 }
 
 // --- Aligerar sin cambiar el sistema --------------------------------------------------
@@ -246,10 +347,11 @@ function aligerado() {
     const elegidas = new Set(a.apps.filter((x) => x.grupo === 'recomendada').map((x) => x.paquete));
     let animaciones = !a.animaciones_rapidas;
     let caches = true;
-    const aplicar = boton('Aligerar', () => hacer(async () => {
-      resultado(await invoke('aligerar', { paquetes: [...elegidas], animaciones, caches }), false);
-    }), 'principal');
-    const actualizar = () => { aplicar.disabled = !elegidas.size && !animaciones && !caches; };
+    let optimizar = true;
+    const aplicar = boton('Aligerar', () => { trabajando('aligerando'); hacer(async () => {
+      resultado(await invoke('aligerar', { paquetes: [...elegidas], animaciones, caches, optimizar }), false);
+    }); }, 'principal');
+    const actualizar = () => { aplicar.disabled = !elegidas.size && !animaciones && !caches && !optimizar; };
     const opcion = (titulo, detalle, marcada, cambiar) => {
       const c = h('input', { type: 'checkbox', checked: marcada, onchange: () => { cambiar(c.checked); actualizar(); } });
       return h('li', {}, h('label', {}, c, h('span', {}, h('strong', {}, titulo), h('span', { class: 'suave' }, detalle))));
@@ -264,11 +366,12 @@ function aligerado() {
       h('dl', {},
         a.memoria ? [h('dt', {}, 'Memoria'), h('dd', {}, gb(a.memoria))] : [],
         a.espacio ? [h('dt', {}, 'Espacio libre'), h('dd', {}, `${gb(a.espacio.libre)} de ${gb(a.espacio.total)}`)] : []),
-      a.por_deshacer ? h('div', { class: 'aviso fila' }, 'Renueva ya hizo cambios en este celular.', boton('Deshacer los cambios', () => hacer(async () => { resultado(await invoke('deshacer'), true); }))) : null,
+      a.por_deshacer ? h('div', { class: 'aviso fila' }, 'Renueva ya hizo cambios en este celular.', boton('Deshacer los cambios', () => { trabajando('restaurando'); hacer(async () => { resultado(await invoke('deshacer'), true); }); })) : null,
       h('h2', {}, 'Ajustes generales'),
       h('ul', { class: 'lista' },
         a.animaciones_rapidas ? null : opcion('Animaciones más rápidas', 'Las pantallas cambian en la mitad del tiempo.', true, (si) => { animaciones = si; }),
-        opcion('Vaciar archivos temporales', 'Libera espacio. Las aplicaciones los vuelven a crear cuando los necesitan.', true, (si) => { caches = si; })),
+        opcion('Vaciar archivos temporales', 'Libera espacio. Las aplicaciones los vuelven a crear cuando los necesitan.', true, (si) => { caches = si; }),
+        opcion('Optimizar el sistema', 'Acelera el arranque y las apps principales (pantalla, teléfono, ajustes…). Tarda unos minutos y se hace una sola vez.', true, (si) => { optimizar = si; })),
       recomendadas.length ? h('h2', {}, 'Trabajan a escondidas') : null,
       recomendadas.length ? h('p', { class: 'suave' }, 'Instalan publicidad o funcionan sin que las uses. Conviene desactivarlas.') : null,
       recomendadas.length ? h('ul', { class: 'lista' }, recomendadas) : null,
@@ -368,10 +471,11 @@ function descarga() {
   parar.dataset.siempre = '1';
   mostrar(4,
     h('h1', {}, 'Descargar el sistema'),
-    h('p', {}, `Se descarga LineageOS ${compat.version.numero} desde su servidor oficial y se comprueba que cada archivo esté íntegro.`),
+    h('p', {}, sistema.id === 'propio' ? `Tu archivo (${sistema.nombre}) ya está comprobado. Falta descargar el modo de recuperación oficial de LineageOS, que se usa para instalarlo.` : `Se descarga ${sistema.nombre} ${sistema.version.numero} desde su servidor oficial y se comprueba que cada archivo esté íntegro.`),
     h('p', { class: 'suave' }, 'Se hace antes de borrar el celular: si algo falla aquí, sigue como estaba. Puedes interrumpirla y continuar después.'),
     h('div', { class: 'fila' }, boton('Descargar', () => {
       parar.hidden = false;
+      trabajando('descargando sistema');
       hacer(async () => { await invoke('descargar'); desbloqueo(); }).finally(() => { parar.hidden = true; });
     }, 'principal'), parar), b);
   alAvanzar = alAvanzarDe(b);
@@ -462,6 +566,7 @@ function entrarRecovery(entrada) {
       entrada === 'manual' ? `Entra al modo de recuperación: en el menú elige «Recovery» con los botones de volumen y acepta con encendido.${f.botones_recovery ? ` (Con botones: ${f.botones_recovery})` : ''}` : 'Espera a que aparezca el logotipo de LineageOS.',
       'Elige «Factory reset» y luego «Format data / factory reset». Confirma.',
       'Vuelve atrás, elige «Apply update» y luego «Apply from ADB».'),
+    sistema.id === 'propio' ? aviso('', 'Como el sistema no es de LineageOS, el celular puede avisar «Signature verification failed» y preguntar si instala de todos modos. Con tu propio archivo es normal: elige «Yes» solo si confías en él.') : null,
     entrada === 'manual' ? aviso('ojo', 'No dejes que arranque el sistema anterior: borraría el modo de recuperación.') : null,
     estado, b);
   alAvanzar = alAvanzarDe(b);
@@ -487,7 +592,7 @@ function entrarRecovery(entrada) {
 
   async function enviar() {
     estado.replaceChildren(aviso('', 'Celular listo. Enviando el sistema: puede tardar varios minutos.'));
-    celular(['Installing update', '', '…', '', 'No lo toques.']);
+    trabajando('instalando sistema');
     const fin = await hacer(() => invoke('instalar_sistema'));
     if (v !== vista) return;
     if (fin === 'completa') final();
@@ -509,11 +614,11 @@ function final() {
   mostrar(7,
     h('h1', {}, 'Tu celular tiene sistema nuevo'),
     pasos('En el celular vuelve al menú principal y elige «Reboot system now».', 'Espera: el primer arranque puede tardar hasta 15 minutos.', 'Configúralo como un celular nuevo.'),
-    h('p', { class: 'suave' }, 'Si querías las aplicaciones de Google, deben instalarse antes de ese primer arranque. La página oficial de tu modelo explica cómo.'),
+    h('p', { class: 'suave' }, 'Si querías las aplicaciones de Google y tu sistema no las trae, deben instalarse antes de ese primer arranque. La página oficial de tu modelo explica cómo.'),
     h('p', { class: 'suave' }, 'Es normal que muestre un aviso de desbloqueo cada vez que enciende.'),
     h('div', { class: 'fila' }, enlace('Ver la página oficial', 'guia'), boton('Preparar otro celular', inicio)));
   celular(['LineageOS Recovery', '', '>REBOOT SYSTEM NOW', 'Apply update', 'Factory reset'], 'Elige Reboot system now.', true);
-  alTocar = () => celular(['', '', '  LineageOS', '', '  ¡Hola de nuevo!'], 'Listo.');
+  alTocar = () => celular(['', '', '  Sistema nuevo', '', '  ¡Hola de nuevo!'], 'Listo.');
 }
 
 inicio();

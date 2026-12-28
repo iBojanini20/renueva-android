@@ -1,7 +1,7 @@
 use renueva_core::catalogo::{EntradaRecovery, Nivel};
 use renueva_core::dispositivo::Modo;
 use renueva_core::sesion::*;
-use renueva_core::simulador::{Escenario, Simulador};
+use renueva_core::simulador::{zip_propio, Escenario, Simulador};
 use std::time::Duration;
 
 struct Banco {
@@ -89,6 +89,86 @@ fn los_escenarios_con_problemas_no_tocan_el_celular() {
     hasta_revision(&b);
     assert!(b.s.descargar(&mut |_, _, _| {}).unwrap_err().to_string().contains("dañado"));
     assert!(b.s.desbloquear(FRASE_BORRAR).is_err());
+}
+
+/// Con el sistema ya elegido, llega hasta el final y devuelve lo que se escribió.
+fn instalar_elegido(b: &Banco) -> Vec<String> {
+    b.s.descargar(&mut |_, _, _| {}).unwrap();
+    b.s.desbloquear(FRASE_BORRAR).unwrap();
+    b.sim.tocar();
+    b.s.preparar_recovery(FRASE_INSTALAR, &mut |_, _, _| {}).unwrap();
+    b.sim.tocar();
+    b.sim.tocar();
+    assert_eq!(b.s.instalar_sistema(&mut |_, _, _| {}).unwrap(), FinInstalacion::Completa);
+    b.sim.ver().escrituras.clone()
+}
+
+#[test]
+fn instala_otro_sistema_de_confianza() {
+    let b = banco(Escenario::Normal);
+    hasta_revision(&b);
+    let r = b.s.sistemas().unwrap();
+    let ids: Vec<_> = r.opciones.iter().map(|o| (o.id.as_str(), o.nivel)).collect();
+    use Nivel::{Automatico, Guia};
+    assert_eq!(ids, [("lineage", Automatico), ("microg", Automatico), ("eos", Guia), ("crdroid", Guia), ("ubuntu", Guia)]);
+    assert_eq!(r.sin_respuesta, ["Evolution X"]);
+    assert_eq!(r.opciones[3].fecha.as_deref(), Some("2026-09-20"));
+    assert!(b.s.elegir_sistema("crdroid").is_err(), "solo tiene guía");
+    assert!(b.s.elegir_sistema("inventado").is_err());
+    let e = b.s.elegir_sistema("microg").unwrap();
+    assert!(e.version.archivos().all(|a| a.url.starts_with("https://download.lineage.microg.org/")));
+    assert_eq!(instalar_elegido(&b), ["unlock", "flash boot", "sideload"]);
+}
+
+#[test]
+fn cambiar_de_sistema_obliga_a_descargar_otra_vez() {
+    let b = banco(Escenario::Normal);
+    hasta_revision(&b);
+    b.s.sistemas().unwrap();
+    b.s.descargar(&mut |_, _, _| {}).unwrap();
+    b.s.elegir_sistema("microg").unwrap();
+    assert!(b.s.desbloquear(FRASE_BORRAR).is_err());
+    assert!(b.sim.ver().escrituras.is_empty());
+}
+
+#[test]
+fn instala_un_archivo_propio_comprobado() {
+    let b = banco(Escenario::Normal);
+    hasta_revision(&b);
+    let ruta = b.dir.path().join("Mi sistema.zip");
+    let datos = zip_propio("sargo", &["boot", "system"]);
+    std::fs::write(&ruta, &datos).unwrap();
+    let suma = suma(&ruta).unwrap();
+    assert!(b.s.usar_propio(&ruta, "", &mut |_, _, _| {}).is_err(), "falta la suma");
+    assert!(b.s.usar_propio(&ruta, &"0".repeat(64), &mut |_, _, _| {}).unwrap_err().to_string().contains("no coincide"));
+    assert_eq!(std::fs::read_dir(b.dir.path().join("descargas")).unwrap().count(), 0, "no quedan copias a medias");
+    assert_eq!(b.s.elegido().unwrap().id, "lineage");
+    let e = b.s.usar_propio(&ruta, &format!("{suma}  Mi sistema.zip"), &mut |_, _, _| {}).unwrap();
+    assert_eq!((e.id.as_str(), e.nombre.as_str()), ("propio", "Mi sistema"));
+    // Se usa la copia comprobada aunque el original cambie, y la elección sobrevive a un reinicio.
+    std::fs::write(&ruta, b"otro").unwrap();
+    assert_eq!(b.s.compatibilidad().unwrap().nivel, Nivel::Automatico);
+    assert_eq!(abrir(&b.sim, b.dir.path()).elegido().unwrap(), e);
+    assert_eq!(instalar_elegido(&b), ["unlock", "flash boot", "sideload"]);
+}
+
+#[test]
+fn un_archivo_propio_peligroso_no_se_acepta() {
+    let b = banco(Escenario::Normal);
+    hasta_revision(&b);
+    let ruta = b.dir.path().join("x.zip");
+    for (codigo, p) in [("bonito", vec!["system"]), ("sargo", vec!["system", "xbl"])] {
+        std::fs::write(&ruta, zip_propio(codigo, &p)).unwrap();
+        assert!(b.s.examinar_propio(&ruta).is_err());
+        assert!(b.s.usar_propio(&ruta, &suma(&ruta).unwrap(), &mut |_, _, _| {}).is_err());
+    }
+    let b = banco(Escenario::SinSistema);
+    b.sim.tocar();
+    b.s.detectar().unwrap();
+    b.s.compatibilidad().unwrap();
+    assert!(!b.s.sistemas().unwrap().admite_propio);
+    std::fs::write(&ruta, zip_propio("modelo_x", &["system"])).ok();
+    assert!(b.s.usar_propio(&ruta, &"0".repeat(64), &mut |_, _, _| {}).is_err());
 }
 
 #[test]
@@ -182,4 +262,24 @@ fn servidores_oficiales() {
     .unwrap();
     assert_eq!(std::fs::read(&destino).unwrap(), esperado);
     assert!(primero.unwrap() > 700);
+}
+
+/// Busca en los proyectos reales y lee la cabecera de un sistema publicado. RENUEVA_RED=1.
+#[test]
+fn proyectos_reales() {
+    use renueva_core::catalogo::{comprobar, Oficial};
+    use renueva_core::dispositivo::{propiedades, Dispositivo};
+    if std::env::var("RENUEVA_RED").is_err() {
+        return;
+    }
+    for (codigo, modelo) in [("sargo", "Pixel 3a"), ("Pong", "A065"), ("oriole", "Pixel 6"), ("no_existe_este_modelo", "X")] {
+        let p = propiedades(&format!("[ro.product.device]: [{codigo}]\n[ro.product.model]: [{modelo}]\n"));
+        let c = comprobar(&Oficial, &Dispositivo::desde("X", &p, None)).unwrap();
+        let r = renueva_core::sistemas::buscar(&Oficial, codigo, &c);
+        println!("== {codigo}: sin respuesta {:?}", r.sin_respuesta);
+        for o in &r.opciones {
+            println!("{} {:?} {:?} {:?} {:?} {}", o.nombre, o.nivel, o.numero, o.fecha, o.guia, o.version.as_ref().map_or(0, |v| v.bytes()));
+        }
+        assert!(codigo != "no_existe_este_modelo" || r.opciones.is_empty());
+    }
 }

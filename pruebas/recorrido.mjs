@@ -15,7 +15,8 @@ const empezar=async s=>{await ev(`(()=>{const x=document.querySelector('select')
 const error=()=>hasta(`!!document.querySelector('.aviso.mal.error')`).then(()=>ev(`document.querySelector('.aviso.mal.error').textContent`));
 const revisar=async()=>{await clic('Continuar');await titulo('Antes de empezar');await ev(`document.querySelectorAll('input[type=checkbox]').forEach(c=>c.click())`)};
 let mal=0;try{
- for(let i=0;i<60&&!ws;i++){try{const l=await(await fetch(`http://127.0.0.1:${puerto}/json`)).json();const p=l.find(x=>x.type==='page');if(p){ws=new WebSocket(p.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j})}}catch{ws=undefined}await dormir(250)}
+ for(let i=0;i<360&&!ws;i++){try{const l=await(await fetch(`http://127.0.0.1:${puerto}/json`)).json();const p=l.find(x=>x.type==='page');if(p){ws=new WebSocket(p.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j})}}catch{ws=undefined}await dormir(250)}
+ if(!ws)throw new Error(`la app no abrió en 90 s (código de salida: ${app.exitCode})`);
  ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id){const[r,j]=pend.get(d.id);pend.delete(d.id);d.error?j(new Error(d.error.message)):r(d.result)}else if(['Runtime.exceptionThrown','Log.entryAdded'].includes(d.method))consola.push(JSON.stringify(d.params).slice(0,300))};
  await cdp('Runtime.enable');await cdp('Log.enable');await cdp('Page.enable');
  const inicio='Dale un sistema nuevo a tu celular viejo';await titulo(inicio);await foto('01-inicio');
@@ -31,6 +32,13 @@ let mal=0;try{
  await hasta(`document.querySelector('#pantalla').textContent.includes('APPLY UPDATE')`);await foto('07-recovery');await tocar();await dormir(2200);await foto('08-instalando');
  await titulo('Tu celular tiene sistema nuevo');await foto('09-final');console.log('OK flujo completo');
  await clic('Volver al inicio');await titulo(inicio);
+ await empezar('normal');await titulo('Tu celular es compatible');await ev(`document.querySelector('input[value=microg]').click()`);await revisar();await clic('Continuar');await titulo('Descargar el sistema');console.log('microG:',await ev(`document.querySelector('#paso p').innerText`));await clic('Volver al inicio');await titulo(inicio);
+ await empezar('normal');await titulo('Tu celular es compatible');await clic('Usar mi archivo');await titulo('Usar mi propio sistema');await clic('Elegir archivo');await hasta(`!!document.querySelector('.suma')`);await foto('17-propio');
+ const suma=await ev(`document.querySelector('.suma').value`);await escribir('abc');await clic('Comprobar y usar');console.log('sin suma:',await error());
+ await escribir(suma);await clic('Comprobar y usar');await titulo('Antes de empezar');await ev(`document.querySelectorAll('input[type=checkbox]').forEach(c=>c.click())`);await clic('Continuar');await titulo('Descargar el sistema');await clic('Descargar');
+ await titulo('Desbloquear el celular');await escribir('BORRAR');await clic('Borrar y desbloquear');await titulo('Ahora confírmalo en el celular');await tocar();await clic('Ya lo confirmé, comprobar');
+ await titulo('Instalar el sistema');await escribir('INSTALAR');await clic('Empezar instalación');await titulo('Sigue en el celular');await foto('18-aviso-firma');await dormir(700);await tocar();await hasta(`document.querySelector('#pantalla').textContent.includes('APPLY UPDATE')`);await tocar();
+ await titulo('Tu celular tiene sistema nuevo');console.log('OK archivo propio');await clic('Volver al inicio');await titulo(inicio);
  await empezar('samsung');await clic('Aligerar este celular');await titulo('Aligerar tu celular');await foto('15-aligerar');
  await ev(`[...document.querySelectorAll('.lista label')].find(l=>l.innerText.startsWith('Bixby')).click()`);await clic('Aligerar');
  await titulo('Tu celular quedó más ligero');await foto('16-aligerado');console.log('aligerar:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | '));
@@ -40,5 +48,5 @@ let mal=0;try{
  await empezar('descarga_danada');await titulo('Tu celular es compatible');await revisar();await clic('Continuar');await clic('Descargar');console.log('dañada:',await error());await clic('Volver al inicio');await titulo(inicio);
  await empezar('desbloqueo_rechazado');await titulo('Tu celular es compatible');await revisar();await clic('Continuar');await clic('Descargar');await titulo('Desbloquear el celular');await escribir('BORRAR');await clic('Borrar y desbloquear');console.log('rechazado:',await error());await foto('12-rechazado');
  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});await foto('13-oscuro');
- await cdp('Emulation.setEmulatedMedia',{features:[]});await clic('Volver al inicio');await titulo(inicio);await clic('Preparar mi celular');await titulo('Faltan las herramientas de Google');await foto('14-herramientas');console.log('OK herramientas');
+ await cdp('Emulation.setEmulatedMedia',{features:[]});await clic('Volver al inicio');await titulo(inicio);await clic('Preparar mi celular');await hasta(`['Faltan las herramientas de Google','Conecta tu celular'].includes(document.querySelector('h1')?.textContent)`);await foto('14-herramientas');console.log('OK celular real:',await ev(`document.querySelector('h1').textContent`));
 }catch(e){mal=1;console.log('ERROR',e.message)}finally{console.log('consola:',consola.length,consola.slice(0,5).join('\n'));app.kill();process.exit(mal)}

@@ -26,12 +26,17 @@ fn aligerar_y_deshacer_deja_todo_igual() {
     assert!(a.apps.iter().all(|x| !x.paquete.contains("systemui") && !x.paquete.contains("dialer")));
     assert_eq!(a.por_deshacer, 0);
 
-    let i = s.aligerar(&lista(&["com.facebook.system", PROTEGIDA, "com.google.android.videos"]), true, true, &mut |_, _, _| {}).unwrap();
+    let i = s.aligerar(&lista(&["com.facebook.system", PROTEGIDA, "com.google.android.videos"]), true, true, true, &mut |_, _, _| {}).unwrap();
     assert_eq!(i.fallidas, ["Bixby"]);
-    assert_eq!(i.hechas.len(), 3);
+    assert_eq!(i.hechas.len(), 4);
     assert!(i.liberado > 1_000_000_000);
+    let opt = sim.ver().optimizadas.clone();
+    assert!(opt.contains("com.android.systemui") && opt.contains("com.samsung.android.dialer"), "optimiza el núcleo que se queda");
+    assert!(!opt.contains("com.facebook.system"), "no re-trabaja las que desactivó");
+    assert!(!opt.contains("com.microsoft.skydrive"), "solo el núcleo del sistema, no cualquier app");
+    assert!(i.hechas.iter().any(|x| x.starts_with("Aplicaciones optimizadas")));
     // Repetir no debe perder los valores originales de las animaciones.
-    s.aligerar(&[], true, false, &mut |_, _, _| {}).unwrap();
+    s.aligerar(&[], true, false, false, &mut |_, _, _| {}).unwrap();
     assert!(s.analizar().unwrap().animaciones_rapidas);
     drop(s);
 
@@ -53,7 +58,7 @@ fn solo_se_acepta_la_lista_segura() {
     sim.tocar();
     s.detectar().unwrap();
     for malo in ["com.android.systemui", "com.facebook.system; reboot"] {
-        assert!(s.aligerar(&lista(&["com.facebook.system", malo]), false, false, &mut |_, _, _| {}).is_err());
+        assert!(s.aligerar(&lista(&["com.facebook.system", malo]), false, false, false, &mut |_, _, _| {}).is_err());
     }
     assert!(sim.ver().activas.contains("com.facebook.system"), "no se aplica nada a medias");
 }

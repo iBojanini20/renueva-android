@@ -5,8 +5,10 @@ pub mod dispositivo;
 pub mod error;
 pub mod herramientas;
 pub mod ligero;
+pub mod propio;
 pub mod red;
 pub mod sesion;
 pub mod simulador;
+pub mod sistemas;
 
 pub use error::{Error, Result};

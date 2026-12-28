@@ -3,15 +3,17 @@
 //! Las comprobaciones viven aquí y no en la interfaz: aunque un botón apareciera por error,
 //! ninguna orden que borre o escriba sale sin haber pasado por ellas.
 
-use crate::catalogo::{self, Compatibilidad, Desbloqueo, EntradaRecovery, Ficha, Fuente, Nivel, Version};
+use crate::catalogo::{self, Archivo, Compatibilidad, Desbloqueo, EntradaRecovery, Ficha, Fuente, Nivel, Version};
 use crate::dispositivo::{self as disp, Conexion, Dispositivo, Modo};
 use crate::error::{aviso, Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
 use crate::ligero::{self, Analisis, Informe, Registro};
+use crate::propio::{self, Examen};
+use crate::sistemas::{self, Busqueda, Opcion};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -32,12 +34,26 @@ struct Estado {
     dispositivo: Option<Dispositivo>,
     compat: Option<Compatibilidad>,
     modelo_elegido: Option<String>,
+    #[serde(default)]
+    opciones: Vec<Opcion>,
+    /// Sin elección se instala LineageOS.
+    elegido: Option<Elegido>,
     confirmadas: BTreeSet<String>,
     descargado: bool,
     desbloqueado: bool,
     recovery_lista: bool,
     instalado: bool,
 }
+
+/// El sistema que se va a instalar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Elegido {
+    pub id: String,
+    pub nombre: String,
+    pub version: Version,
+}
+
+const PROPIO: &str = "propio";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Deteccion {
@@ -269,9 +285,14 @@ impl Sesion {
         let c = catalogo::comprobar(self.fuente.as_ref(), &d)?;
         self.cambiar(|e| {
             if e.compat.as_ref() != Some(&c) {
-                e.descargado = false;
+                // Una versión nueva de LineageOS no cambia nada si se eligió otro sistema.
+                let igual = c.nivel == Nivel::Automatico && e.compat.as_ref().is_some_and(|p| p.ficha == c.ficha);
+                if !(igual && e.elegido.is_some()) {
+                    e.descargado = false;
+                    e.modelo_elegido = None;
+                    e.elegido = None;
+                }
                 e.compat = Some(c.clone());
-                e.modelo_elegido = None;
             }
         })?;
         Ok(c)
@@ -285,10 +306,117 @@ impl Sesion {
         let e = self.estado();
         match (&e.dispositivo, &e.compat) {
             (Some(d), Some(Compatibilidad { nivel: Nivel::Automatico, ficha: Some(f), version: Some(v), .. })) => {
-                Ok((d.clone(), f.clone(), v.clone()))
+                Ok((d.clone(), f.clone(), e.elegido.as_ref().map_or(v, |x| &x.version).clone()))
             }
             _ => aviso("Este celular no está aprobado para la instalación automática."),
         }
+    }
+
+    /// Busca otros sistemas para el mismo modelo. Que uno no responda no impide usar los demás.
+    pub fn sistemas(&self) -> Result<Busqueda> {
+        let _t = self.turno()?;
+        let d = self.dispositivo()?;
+        let Some(c) = self.estado().compat.clone() else { return aviso("Primero comprueba la compatibilidad.") };
+        let b = sistemas::buscar(self.fuente.as_ref(), &d.codigo, &c);
+        self.cambiar(|e| e.opciones = b.opciones.clone())?;
+        Ok(b)
+    }
+
+    /// El sistema que se instalaría ahora.
+    pub fn elegido(&self) -> Result<Elegido> {
+        let (_, _, version) = self.plan()?;
+        Ok(self.estado().elegido.clone().unwrap_or(Elegido { id: "lineage".into(), nombre: "LineageOS".into(), version }))
+    }
+
+    pub fn elegir_sistema(&self, id: &str) -> Result<Elegido> {
+        let _t = self.turno()?;
+        self.plan()?;
+        let opcion = self.estado().opciones.iter().find(|o| o.id == id).cloned();
+        let Some(Opcion { nombre, nivel: Nivel::Automatico, version: Some(version), .. }) = opcion else {
+            return aviso("Ese sistema no se puede instalar desde Renueva. Sigue su guía oficial.");
+        };
+        self.poner_elegido(Elegido { id: id.into(), nombre, version })
+    }
+
+    fn poner_elegido(&self, nuevo: Elegido) -> Result<Elegido> {
+        self.cambiar(|e| {
+            if e.elegido.as_ref() != Some(&nuevo) {
+                e.descargado = false;
+                e.recovery_lista = false;
+                e.instalado = false;
+                e.elegido = Some(nuevo.clone());
+            }
+        })?;
+        Ok(nuevo)
+    }
+
+    /// Mira un ZIP de la persona sin copiarlo ni usarlo todavía.
+    pub fn examinar_propio(&self, ruta: &Path) -> Result<Examen> {
+        let (_, f, _) = self.plan()?;
+        propio::examinar(std::fs::File::open(ruta)?, &f.codigo)
+    }
+
+    /// Copia el ZIP comprobando la suma que publicó su autor, y lo deja elegido. La copia es la
+    /// que se instala: así da igual que después cambien o muevan el original.
+    pub fn usar_propio(&self, ruta: &Path, suma_publicada: &str, progreso: Progreso) -> Result<Elegido> {
+        let _t = self.turno()?;
+        self.cancelar.store(false, Ordering::SeqCst);
+        // Los demás archivos (arranque y recuperación) siguen siendo los oficiales de LineageOS.
+        let (_, f, _) = self.plan()?;
+        let Some(base) = self.estado().compat.as_ref().and_then(|c| c.version.clone()) else {
+            return aviso("Primero comprueba la compatibilidad.");
+        };
+        let Some(esperada) = propio::leer_suma(suma_publicada) else {
+            return aviso("Pega la suma SHA-256 que publica el autor: son 64 letras y números. Sin ella no se puede saber si el archivo está completo.");
+        };
+        let mut origen = std::fs::File::open(ruta)?;
+        propio::examinar(&origen, &f.codigo)?;
+        std::io::Seek::rewind(&mut origen)?;
+        let bytes = origen.metadata()?.len();
+        std::fs::create_dir_all(self.carpeta.join("descargas"))?;
+        if fs4::available_space(&self.carpeta)? < bytes + MARGEN_DISCO {
+            return aviso("No hay espacio en el computador para preparar el archivo.");
+        }
+        let sistema = Archivo { nombre: format!("propio-{}.zip", &esperada[..12]), url: String::new(), sha256: esperada, bytes };
+        let version = Version { numero: String::new(), sistema, ..base };
+        let destino = self.ruta_local(&f, &version, &version.sistema.nombre);
+        let temporal = crate::red::parcial(&destino);
+        let r = self.copiar_comprobando(&mut origen, &temporal, &version.sistema, progreso).and_then(|()| {
+            propio::examinar(std::fs::File::open(&temporal)?, &f.codigo)?;
+            Ok(std::fs::rename(&temporal, &destino)?)
+        });
+        if let Err(e) = r {
+            // Es nuestra copia a medias; el archivo de la persona no se toca.
+            let _ = std::fs::remove_file(&temporal);
+            return Err(e);
+        }
+        let nombre = ruta.file_stem().map_or_else(|| "Mi sistema".into(), |n| n.to_string_lossy().into_owned());
+        self.poner_elegido(Elegido { id: PROPIO.into(), nombre, version })
+    }
+
+    fn copiar_comprobando(&self, origen: &mut impl Read, destino: &Path, a: &Archivo, progreso: Progreso) -> Result<()> {
+        let mut f = std::fs::File::create(destino)?;
+        let mut h = Sha256::new();
+        let mut bloque = vec![0u8; 1 << 20];
+        let mut hecho = 0;
+        loop {
+            let n = origen.read(&mut bloque)?;
+            if n == 0 {
+                break;
+            }
+            h.update(&bloque[..n]);
+            f.write_all(&bloque[..n])?;
+            hecho += n as u64;
+            progreso("Comprobando tu archivo", hecho, a.bytes);
+            if self.cancelar.load(Ordering::SeqCst) {
+                return Err(Error::Cancelado);
+            }
+        }
+        f.sync_all()?;
+        if format!("{:x}", h.finalize()) != a.sha256 {
+            return aviso("La suma no coincide: el archivo está dañado, incompleto o no es el que publicó el autor. No se va a usar.");
+        }
+        Ok(())
     }
 
     // --- 3. Revisiones ------------------------------------------------------------------
@@ -428,6 +556,9 @@ impl Sesion {
         for a in v.archivos() {
             let ruta = self.ruta_local(&f, &v, &a.nombre);
             if !(ruta.is_file() && suma(&ruta)? == a.sha256) {
+                if a.url.is_empty() {
+                    return aviso("La copia de tu archivo falta o cambió. Vuelve a elegirlo.");
+                }
                 self.fuente.bajar(&a.url, &ruta, a.bytes, &mut |h, _| {
                     progreso("Descargando", base + h, total);
                     !self.cancelar.load(Ordering::SeqCst)
@@ -635,9 +766,14 @@ impl Sesion {
     }
 
     fn shell(&self, serie: &str, args: &[&str]) -> Result<Salida> {
+        self.shell_con(serie, args, Some(Duration::from_secs(60)))
+    }
+
+    /// Igual que `shell`, pero con un límite propio: optimizar una aplicación puede tardar más.
+    fn shell_con(&self, serie: &str, args: &[&str], limite: Option<Duration>) -> Result<Salida> {
         let mut todos = vec!["shell"];
         todos.extend_from_slice(args);
-        self.dirigida(Programa::Adb, serie, &todos, Some(Duration::from_secs(60)))
+        self.dirigida(Programa::Adb, serie, &todos, limite)
     }
 
     /// Un registro por celular. La serie se resume para que sirva como nombre de archivo.
@@ -697,7 +833,7 @@ impl Sesion {
     }
 
     /// Desactiva las aplicaciones elegidas (sin borrarlas), agiliza animaciones y vacía cachés.
-    pub fn aligerar(&self, elegidas: &[String], animaciones: bool, caches: bool, progreso: Progreso) -> Result<Informe> {
+    pub fn aligerar(&self, elegidas: &[String], animaciones: bool, caches: bool, optimizar: bool, progreso: Progreso) -> Result<Informe> {
         let _t = self.turno()?;
         let apps = elegidas
             .iter()
@@ -707,7 +843,16 @@ impl Sesion {
         let mut registro = self.leer_registro(&d.serie)?;
         let mut informe = Informe::default();
         let activos = self.paquetes(&d.serie, "-e")?;
-        let total = apps.len() as u64 + 2;
+        // Se optimizan las que se quedan, no las que acabamos de desactivar.
+        let intentadas: BTreeSet<&str> = apps.iter().map(|a| a.paquete).collect();
+        let optimizar_lista: Vec<String> = if optimizar {
+            activos.iter().filter(|p| !intentadas.contains(p.as_str()) && ligero::es_nucleo(p)).cloned().collect()
+        } else {
+            Vec::new()
+        };
+        let fijos = apps.len() as u64;
+        let total = fijos + 2 + optimizar_lista.len() as u64;
+        let mut hechas_opt = 0u64;
         for (i, a) in apps.iter().enumerate() {
             progreso(a.nombre, i as u64, total);
             // Lo que ya estaba desactivado no es cosa nuestra: tampoco se reactivará.
@@ -731,7 +876,7 @@ impl Sesion {
         self.guardar_registro(&d.serie, &registro)?;
 
         if animaciones {
-            progreso("Animaciones", total - 2, total);
+            progreso("Animaciones", fijos, total);
             let mut bien = true;
             for c in ligero::ANIMACIONES {
                 let actual = self.escala(&d.serie, c)?;
@@ -742,13 +887,24 @@ impl Sesion {
             if bien { &mut informe.hechas } else { &mut informe.fallidas }.push("Animaciones más rápidas".into());
         }
         if caches {
-            progreso("Archivos temporales", total - 1, total);
+            progreso("Archivos temporales", fijos + 1, total);
             let antes = self.espacio(&d.serie)?;
             let ok = self.shell(&d.serie, &["pm", "trim-caches", "999999999999"])?.ok;
             if ok { &mut informe.hechas } else { &mut informe.fallidas }.push("Vaciar archivos temporales".into());
             if let (Some(a), Some(b)) = (antes, self.espacio(&d.serie)?) {
                 informe.liberado = b.libre.saturating_sub(a.libre);
             }
+        }
+        // Recompila las aplicaciones para que arranquen más rápido. No borra ni cambia nada;
+        // el sistema la rehace poco a poco, así que no hace falta deshacerla.
+        for (i, p) in optimizar_lista.iter().enumerate() {
+            progreso("Optimizando aplicaciones", fijos + 2 + i as u64, total);
+            if self.shell_con(&d.serie, &["pm", "compile", "-m", "speed", "-f", p], Some(Duration::from_secs(300)))?.ok {
+                hechas_opt += 1;
+            }
+        }
+        if hechas_opt > 0 {
+            informe.hechas.push(format!("Aplicaciones optimizadas ({hechas_opt})"));
         }
         progreso("Listo", total, total);
         Ok(informe)

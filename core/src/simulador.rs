@@ -14,6 +14,7 @@ use std::time::Duration;
 
 pub const SERIE: &str = "SIMULADO01";
 const HOST: &str = "https://mirrorbits.lineageos.org/simulacion/";
+const MICROG: &str = "https://download.lineage.microg.org/sargo/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,6 +43,7 @@ pub struct Celular {
     /// Órdenes que escriben o borran, en orden.
     pub escrituras: Vec<String>,
     pub activas: BTreeSet<String>,
+    pub optimizadas: BTreeSet<String>,
     pub desactivadas: BTreeSet<String>,
     pub ajustes: BTreeMap<String, String>,
     temporales_kb: u64,
@@ -76,6 +78,33 @@ const INSTALADAS: &[&str] = &[
 pub const PROTEGIDA: &str = "com.samsung.android.bixby.agent";
 
 const ZIP: &str = "lineage-22.2-20261226-nightly-sargo-signed.zip";
+const BASE_MICROG: &str = "lineage-22.2-20261114-microG-sargo";
+
+/// Un ZIP con la misma forma que uno real: a quién va dirigido y qué particiones escribe.
+pub fn zip_propio(codigo: &str, particiones: &[&str]) -> Vec<u8> {
+    let mut manifiesto = Vec::new();
+    for p in particiones {
+        manifiesto.extend([13 << 3 | 2, p.len() as u8 + 2, 1 << 3 | 2, p.len() as u8]);
+        manifiesto.extend(p.as_bytes());
+    }
+    let mut payload = b"CrAU".to_vec();
+    payload.extend(2u64.to_be_bytes());
+    payload.extend((manifiesto.len() as u64).to_be_bytes());
+    payload.extend([0; 4]);
+    payload.extend(manifiesto);
+    payload.extend(contenido("sistema.zip"));
+    let meta = format!("ota-type=AB\npost-sdk-level=35\npost-security-patch-level=2026-11-01\npre-device={codigo}\n");
+    let opciones = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let escrito = [("META-INF/com/android/metadata", meta.into_bytes()), ("payload.bin", payload)].iter().try_for_each(|(n, d)| {
+        z.start_file(*n, opciones)?;
+        std::io::Write::write_all(&mut z, d).map_err(zip::result::ZipError::Io)
+    });
+    match escrito.and_then(|()| z.finish()) {
+        Ok(c) => c.into_inner(),
+        Err(_) => Vec::new(),
+    }
+}
 
 impl Simulador {
     /// `pausa` hace visible el progreso en la app; en las pruebas es cero.
@@ -92,6 +121,7 @@ impl Simulador {
                 instalado: false,
                 escrituras: vec![],
                 activas: INSTALADAS.iter().map(|p| p.to_string()).collect(),
+                optimizadas: BTreeSet::new(),
                 desactivadas: ["com.google.android.videos".to_string()].into(),
                 ajustes: [("window_animation_scale".to_string(), "1.0".to_string())].into(),
                 temporales_kb: 1_400_000,
@@ -203,6 +233,10 @@ impl Herramientas for Simulador {
                 }
                 bien("new state: enabled")
             }
+            (Programa::Adb, ["shell", "pm", "compile", "-m", "speed", "-f", p]) => {
+                c.optimizadas.insert(p.to_string());
+                bien("Success")
+            }
             (Programa::Adb, ["shell", "pm", "trim-caches", _]) => {
                 c.temporales_kb = 0;
                 bien("")
@@ -227,7 +261,9 @@ impl Herramientas for Simulador {
                 bien("")
             }
             (Programa::Adb, ["sideload", zip]) if c.modo == Modo::Sideload => {
-                let correcto = std::fs::read(zip)? == contenido(ZIP);
+                let datos = std::fs::read(zip)?;
+                let correcto = [ZIP, &format!("{BASE_MICROG}.zip")].iter().any(|n| datos == contenido(n))
+                    || crate::propio::examinar(std::io::Cursor::new(&datos), "sargo").is_ok();
                 if !correcto || !c.formateado {
                     return mal("adb: failed to read command: No error");
                 }
@@ -298,8 +334,37 @@ impl Fuente for Simulador {
         Ok(Some(serde_json::json!([{"date": "2026-12-26", "datetime": 1, "version": "22.2", "files": archivos}]).to_string()))
     }
 
+    fn pagina(&self, url: &str) -> Result<Option<String>> {
+        let sin_respuesta = || Err(Error::Red("simulación sin respuesta".into()));
+        let escenario = self.ver().escenario;
+        if let Some(n) = url.strip_prefix(MICROG) {
+            let archivos = [".zip", "-boot.img", "-dtbo.img", "-vbmeta.img"].map(|x| format!("{BASE_MICROG}{x}"));
+            return Ok(match n.strip_suffix(".sha256sum") {
+                Some(a) => Some(format!("{:x}  {a}\n", Sha256::digest(contenido(a)))),
+                None => Some(archivos.iter().map(|a| format!("<a href=\"./{a}\">a</a> <a href=\"./{a}.sha256sum\">s</a>\n")).collect()),
+            });
+        }
+        if escenario == Escenario::SinSistema {
+            return Ok(None);
+        }
+        if url.contains("evolution") || url.contains("Evolution") {
+            return sin_respuesta();
+        }
+        Ok(if url.contains("/community/") || (url.contains("ubuntu-touch") && escenario != Escenario::Samsung) {
+            Some("<html>".into())
+        } else if url.contains("crDroidOTA/16.0") {
+            Some(r#"{"response":[{"filename":"crDroidAndroid-16.0-20260920-x-v12.12.zip","timestamp":1789929231,"version":"12.12"}]}"#.into())
+        } else {
+            None
+        })
+    }
+
+    fn tamano(&self, url: &str) -> Result<u64> {
+        Ok(contenido(url.strip_prefix(MICROG).unwrap_or(url)).len() as u64)
+    }
+
     fn bajar(&self, url: &str, destino: &Path, total: u64, progreso: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
-        let nombre = url.strip_prefix(HOST).ok_or_else(|| Error::Red("dirección no simulada".into()))?;
+        let nombre = url.strip_prefix(HOST).or_else(|| url.strip_prefix(MICROG)).ok_or_else(|| Error::Red("dirección no simulada".into()))?;
         let mut datos = contenido(nombre);
         if self.ver().escenario == Escenario::DescargaDanada {
             datos[1000] ^= 1;

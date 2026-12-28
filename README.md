@@ -17,8 +17,18 @@ Está hecha con Rust y Tauri, y toda la interfaz está en español.
 5. **Desbloqueo:** lo hace la app o guía con la herramienta oficial del fabricante.
 6. **Instalación:** escribe el modo de recuperación y envía el sistema.
 
+Además de LineageOS:
+
+- **Instala LineageOS con microG**, que usa los mismos pasos.
+- **Detecta otros sistemas** para el modelo conectado y enlaza su guía: /e/OS, crDroid, Evolution X,
+  GrapheneOS y Ubuntu Touch.
+- **Acepta un ZIP propio** en los modelos con instalación automática. Exige su suma SHA-256 y rechaza los
+  que son para otro celular, están incompletos o cambian el cargador de arranque. No puede saber si un
+  sistema es malicioso: usa solo los de alguien en quien confíes.
+
 También puede **aligerar** un celular sin cambiarle el sistema, sirva o no para LineageOS: desactiva
-aplicaciones de relleno, agiliza animaciones y vacía archivos temporales, con opción de deshacer.
+aplicaciones de relleno, agiliza animaciones, vacía archivos temporales y optimiza el
+núcleo del sistema (arranque, pantalla, teléfono…) para que vaya más ágil, con opción de deshacer.
 
 Incluye una simulación para recorrer todo sin conectar un celular.
 
