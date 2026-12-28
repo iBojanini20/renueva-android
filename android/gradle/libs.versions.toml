@@ -1,12 +1,16 @@
 [versions]
-agp = "8.7.2"
-kotlin = "2.0.21"
-coreKtx = "1.13.1"
-lifecycle = "2.8.6"
-activityCompose = "1.9.3"
-composeBom = "2024.10.01"
-kotlinxSerialization = "1.7.3"
-kotlinxCoroutines = "1.9.0"
+# Nota: el equipo donde se compila bloquea los sockets AF_UNIX, que rompe el selector de red de
+# toda JDK 17 (y por tanto AGP 8 y Android Studio moderno). Por eso el proyecto se fija a una
+# cadena de herramientas que corre sobre JDK 11. Ver android/README.md.
+agp = "7.4.2"
+kotlin = "1.9.24"
+composeCompiler = "1.5.14"
+coreKtx = "1.12.0"
+lifecycle = "2.7.0"
+activityCompose = "1.8.2"
+composeBom = "2024.02.02"
+kotlinxSerialization = "1.6.3"
+kotlinxCoroutines = "1.7.3"
 shizuku = "13.1.5"
 junit = "4.13.2"
 
@@ -31,5 +35,4 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
-kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

@@ -46,37 +46,48 @@ android/
   app/src/test/...     Pruebas (las mismas comprobaciones que el motor de Windows).
 ```
 
-## Cómo instalar el entorno y compilar
+## Cadena de herramientas (por qué JDK 11 / AGP 7.4)
 
-Hace falta el **Android SDK** (API 34) y un **JDK 17**. Lo más fácil es
-[Android Studio](https://developer.android.com/studio), que trae ambos.
+El proyecto está fijado a **AGP 7.4.2, Gradle 7.6.4, Kotlin 1.9.24** y compila con **JDK 11**.
+Esto es a propósito: en el equipo donde se desarrolla, el sistema **bloquea los sockets AF_UNIX**.
+Desde JDK 17, el selector de red de la JVM (NIO) crea su «self-pipe» con un socket AF_UNIX, así que
+cualquier JDK 17 falla al arrancar con *«Unable to establish loopback connection»* — y con ello
+AGP 8 y Android Studio moderno (que trae su propia JDK 17). **JDK 11** usa el selector antiguo por
+TCP de loopback, que sí funciona, por eso toda la cadena se eligió compatible con JDK 11.
 
-1. Abre Android Studio → *Open* → elige esta carpeta `android/`.
-2. Deja que descargue el SDK y sincronice Gradle.
-3. Conecta el celular (o un emulador) y pulsa *Run*, o en una terminal:
+Si trabajas en un equipo **sin** ese bloqueo, puedes subir a JDK 17 + AGP 8 sin tocar el código
+(solo las versiones en `gradle/libs.versions.toml`, `gradle/wrapper/gradle-wrapper.properties` y
+`jvmTarget`).
+
+## Cómo compilar
+
+Hace falta el **Android SDK** (API 34, build-tools 34.0.0, platform-tools) y un **JDK 11**.
+
+1. Con Android Studio: *Open* esta carpeta `android/`, y en *Settings → Build Tools → Gradle*
+   elige una **Gradle JDK 11**. Sincroniza y pulsa *Run*.
+2. En terminal (define `JAVA_HOME` a tu JDK 11 y `ANDROID_HOME` al SDK):
 
    ```bash
-   ./gradlew assembleDebug      # genera app/build/outputs/apk/debug/app-debug.apk
-   ./gradlew test               # corre las pruebas de JVM
+   ./gradlew assembleDebug        # genera app/build/outputs/apk/debug/app-debug.apk
+   ./gradlew testDebugUnitTest    # corre las pruebas de JVM
    ```
 
-### Si usas la terminal sin Android Studio
+### Instalar el entorno desde cero (sin Android Studio)
 
-- Instala un JDK 17 y el command-line tools del SDK; define `ANDROID_HOME` y acepta las licencias:
+- Un **JDK 11** (p. ej. Temurin 11).
+- El **command-line tools** del SDK; define `ANDROID_HOME` y acepta las licencias:
   ```bash
   sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
   sdkmanager --licenses
   ```
-- **El `gradle-wrapper.jar` no está incluido** (es un binario). Genéralo una vez con un Gradle 8.9
-  instalado:
-  ```bash
-  gradle wrapper --gradle-version 8.9
+- Crea `local.properties` con la ruta del SDK, por ejemplo:
   ```
-  A partir de ahí, `./gradlew assembleDebug` funciona. Android Studio también lo crea solo al abrir.
+  sdk.dir=C:/ruta/al/sdk
+  ```
+- El `gradle-wrapper.jar` ya está incluido, así que `./gradlew assembleDebug` funciona directamente.
 
-> **Nota:** este proyecto se dejó **sin compilar** en el equipo donde se creó, porque no tenía
-> Android SDK, JDK ni Gradle. El código y la estructura están completos; falta compilarlo en un
-> equipo con el entorno.
+> **Estado:** compila y las pruebas pasan sobre JDK 11 / AGP 7.4.2 / Gradle 7.6.4
+> (`assembleDebug` + `testDebugUnitTest`, 5 pruebas en verde).
 
 ## Cómo se usa en el celular
 
