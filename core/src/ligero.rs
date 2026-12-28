@@ -41,6 +41,11 @@ pub const APPS: &[App] = &[
     rec("com.aura.oobe.samsung", "AppCloud (Samsung)", "Recomienda e instala aplicaciones."),
     rec("com.netflix.partner.activation", "Activador de Netflix", "Solo sirve para promocionar Netflix."),
     rec("com.google.android.feedback", "Comentarios a Google", "Envía informes de errores."),
+    rec("com.samsung.android.rubin.app", "Servicio de personalización", "Recoge datos de uso para personalizar sugerencias y anuncios."),
+    rec("com.dti.att", "DT Ignite (AT&T)", "Instala aplicaciones publicitarias del operador."),
+    rec("com.dti.cricket", "DT Ignite (Cricket)", "Instala aplicaciones publicitarias del operador."),
+    rec("com.ironsource.appcloud.oobe.samsung", "AppCloud (configuración)", "Ofrece aplicaciones al configurar el celular."),
+    rec("com.google.android.printservice.recommendation", "Sugerencias de impresión", "Recomienda servicios de impresión en la nube."),
     opc("com.facebook.katana", "Facebook", "La aplicación de Facebook."),
     opc("com.samsung.android.bixby.agent", "Bixby", "El asistente de voz de Samsung."),
     opc("com.samsung.android.bixby.wakeup", "Activación de Bixby", "Escucha para abrir Bixby con la voz."),
@@ -63,6 +68,14 @@ pub const APPS: &[App] = &[
     opc("com.att.dh", "Device Help (AT&T)", "Ayuda del operador AT&T."),
     opc("com.att.myWireless", "myAT&T", "Tu cuenta de AT&T."),
     opc("com.vzw.hss.myverizon", "My Verizon", "Tu cuenta de Verizon."),
+    opc("com.sec.android.app.sbrowser", "Samsung Internet", "El navegador de Samsung. Puedes usar Chrome en su lugar."),
+    opc("com.samsung.android.app.notes", "Samsung Notes", "La aplicación de notas de Samsung."),
+    opc("com.samsung.android.scloud", "Samsung Cloud", "Copia de datos en la nube de Samsung. No la quites si guardas ahí tus cosas."),
+    opc("com.samsung.android.email.provider", "Correo de Samsung", "La aplicación de correo de Samsung. Puedes usar Gmail."),
+    opc("com.sec.android.app.samsungapps", "Galaxy Store", "La tienda de aplicaciones de Samsung."),
+    opc("com.samsung.android.game.gametools", "Herramientas de juego", "Barra de ajustes que aparece mientras juegas."),
+    opc("com.google.android.youtube", "YouTube", "La aplicación de YouTube."),
+    opc("com.google.android.apps.docs", "Google Drive", "Archivos en la nube de Google. No la quites si guardas ahí tus documentos."),
 ];
 
 pub fn app(paquete: &str) -> Option<&'static App> {
