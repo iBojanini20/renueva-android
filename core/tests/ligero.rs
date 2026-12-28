@@ -1,0 +1,59 @@
+use renueva_core::sesion::Sesion;
+use renueva_core::simulador::{Escenario, Simulador, PROTEGIDA};
+use std::time::Duration;
+
+fn abrir(sim: &Simulador, dir: &std::path::Path) -> Sesion {
+    Sesion::nueva(Box::new(sim.clone()), Box::new(sim.clone()), dir.to_path_buf(), Duration::ZERO).unwrap()
+}
+
+fn lista(p: &[&str]) -> Vec<String> {
+    p.iter().map(|x| x.to_string()).collect()
+}
+
+#[test]
+fn aligerar_y_deshacer_deja_todo_igual() {
+    let sim = Simulador::nuevo(Escenario::Samsung, Duration::ZERO);
+    let dir = tempfile::tempdir().unwrap();
+    let s = abrir(&sim, dir.path());
+    sim.tocar();
+    s.detectar().unwrap();
+    let foto = |s: &Simulador| {
+        let c = s.ver();
+        (c.activas.clone(), c.desactivadas.clone(), c.ajustes.clone())
+    };
+    let antes = foto(&sim);
+    let a = s.analizar().unwrap();
+    assert!(a.apps.iter().all(|x| !x.paquete.contains("systemui") && !x.paquete.contains("dialer")));
+    assert_eq!(a.por_deshacer, 0);
+
+    let i = s.aligerar(&lista(&["com.facebook.system", PROTEGIDA, "com.google.android.videos"]), true, true, &mut |_, _, _| {}).unwrap();
+    assert_eq!(i.fallidas, ["Bixby"]);
+    assert_eq!(i.hechas.len(), 3);
+    assert!(i.liberado > 1_000_000_000);
+    // Repetir no debe perder los valores originales de las animaciones.
+    s.aligerar(&[], true, false, &mut |_, _, _| {}).unwrap();
+    assert!(s.analizar().unwrap().animaciones_rapidas);
+    drop(s);
+
+    // Se deshace incluso después de cerrar la app.
+    let s = abrir(&sim, dir.path());
+    s.detectar().unwrap();
+    assert_eq!(s.analizar().unwrap().por_deshacer, 2);
+    assert!(s.deshacer(&mut |_, _, _| {}).unwrap().fallidas.is_empty());
+    assert_eq!(foto(&sim), antes, "incluye lo que ya estaba desactivado antes");
+    assert_eq!(s.analizar().unwrap().por_deshacer, 0);
+    assert!(sim.ver().escrituras.is_empty(), "nunca se escribe en el sistema");
+}
+
+#[test]
+fn solo_se_acepta_la_lista_segura() {
+    let sim = Simulador::nuevo(Escenario::SinSistema, Duration::ZERO);
+    let dir = tempfile::tempdir().unwrap();
+    let s = abrir(&sim, dir.path());
+    sim.tocar();
+    s.detectar().unwrap();
+    for malo in ["com.android.systemui", "com.facebook.system; reboot"] {
+        assert!(s.aligerar(&lista(&["com.facebook.system", malo]), false, false, &mut |_, _, _| {}).is_err());
+    }
+    assert!(sim.ver().activas.contains("com.facebook.system"), "no se aplica nada a medias");
+}

@@ -1,0 +1,168 @@
+//! Aligerar un celular sin cambiarle el sistema. No necesita desbloqueo ni borra nada,
+//! y todo lo que cambia queda anotado para poder devolverlo a como estaba.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grupo {
+    /// Trabaja a escondidas (publicidad, instaladores): nadie la echa de menos.
+    Recomendada,
+    /// Tiene una función visible: decide la persona.
+    Opcional,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct App {
+    pub paquete: &'static str,
+    pub nombre: &'static str,
+    pub detalle: &'static str,
+    pub grupo: Grupo,
+}
+
+const fn rec(paquete: &'static str, nombre: &'static str, detalle: &'static str) -> App {
+    App { paquete, nombre, detalle, grupo: Grupo::Recomendada }
+}
+const fn opc(paquete: &'static str, nombre: &'static str, detalle: &'static str) -> App {
+    App { paquete, nombre, detalle, grupo: Grupo::Opcional }
+}
+
+/// Lista cerrada: la app nunca desactiva un paquete que no esté aquí. Solo entran paquetes
+/// de los que no dependen llamadas, mensajes, contactos, pantalla de inicio ni ajustes.
+pub const APPS: &[App] = &[
+    rec("com.facebook.system", "Instalador de Facebook", "Instala y actualiza aplicaciones de Facebook sin preguntar."),
+    rec("com.facebook.appmanager", "Gestor de Facebook", "Actualiza Facebook en segundo plano."),
+    rec("com.facebook.services", "Servicios de Facebook", "Funciona aunque no uses Facebook."),
+    rec("com.LogiaGroup.LogiaDeck", "DT Ignite", "Instala aplicaciones publicitarias del operador."),
+    rec("com.dti.samsung", "DT Ignite (Samsung)", "Instala aplicaciones publicitarias del operador."),
+    rec("com.dti.tracfone", "DT Ignite (Tracfone)", "Instala aplicaciones publicitarias del operador."),
+    rec("com.ironsrc.aura.tmo", "AppCloud (T-Mobile)", "Recomienda e instala aplicaciones."),
+    rec("com.aura.oobe.samsung", "AppCloud (Samsung)", "Recomienda e instala aplicaciones."),
+    rec("com.netflix.partner.activation", "Activador de Netflix", "Solo sirve para promocionar Netflix."),
+    rec("com.google.android.feedback", "Comentarios a Google", "Envía informes de errores."),
+    opc("com.facebook.katana", "Facebook", "La aplicación de Facebook."),
+    opc("com.samsung.android.bixby.agent", "Bixby", "El asistente de voz de Samsung."),
+    opc("com.samsung.android.bixby.wakeup", "Activación de Bixby", "Escucha para abrir Bixby con la voz."),
+    opc("com.samsung.android.visionintelligence", "Bixby Vision", "Reconoce objetos con la cámara."),
+    opc("com.samsung.android.app.spage", "Samsung Free / Bixby Home", "Noticias al deslizar la pantalla de inicio."),
+    opc("com.samsung.android.arzone", "Zona RA", "Efectos de realidad aumentada."),
+    opc("com.samsung.android.aremoji", "AR Emoji", "Muñecos animados con tu cara."),
+    opc("com.samsung.android.game.gamehome", "Game Launcher", "Carpeta de juegos de Samsung."),
+    opc("com.samsung.android.tvplus", "Samsung TV Plus", "Canales de televisión por internet."),
+    opc("com.samsung.android.app.tips", "Consejos", "Trucos de uso de Samsung."),
+    opc("com.samsung.sree", "Global Goals", "Donaciones y publicidad en la pantalla de bloqueo."),
+    opc("com.sec.android.app.kidshome", "Modo niños", "Pantalla especial para niños."),
+    opc("com.microsoft.skydrive", "OneDrive", "Copia de archivos en la nube de Microsoft. No la quites si guardas ahí tus fotos."),
+    opc("com.linkedin.android", "LinkedIn", "La aplicación de LinkedIn."),
+    opc("com.netflix.mediaclient", "Netflix", "La aplicación de Netflix."),
+    opc("com.google.android.apps.tachyon", "Google Meet", "Videollamadas de Google."),
+    opc("com.google.android.videos", "Google TV", "Películas y series de Google."),
+    opc("com.google.android.apps.youtube.music", "YouTube Music", "Música de Google."),
+    opc("com.google.android.apps.magazines", "Google Noticias", "Noticias de Google."),
+    opc("com.att.dh", "Device Help (AT&T)", "Ayuda del operador AT&T."),
+    opc("com.att.myWireless", "myAT&T", "Tu cuenta de AT&T."),
+    opc("com.vzw.hss.myverizon", "My Verizon", "Tu cuenta de Verizon."),
+];
+
+pub fn app(paquete: &str) -> Option<&'static App> {
+    APPS.iter().find(|a| a.paquete == paquete)
+}
+
+pub const ANIMACIONES: [&str; 3] = ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"];
+/// La mitad de lo normal: se siente más ágil sin que nada aparezca de golpe.
+pub const ANIMACION_RAPIDA: &str = "0.5";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Espacio {
+    pub total: u64,
+    pub libre: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Analisis {
+    pub memoria: Option<u64>,
+    pub espacio: Option<Espacio>,
+    pub apps: Vec<App>,
+    pub animaciones_rapidas: bool,
+    /// Cambios hechos por Renueva que se pueden deshacer.
+    pub por_deshacer: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Informe {
+    pub hechas: Vec<String>,
+    pub fallidas: Vec<String>,
+    pub liberado: u64,
+}
+
+/// Lo que Renueva cambió en un celular. Se anota antes de cada cambio.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Registro {
+    pub desactivadas: BTreeSet<String>,
+    /// Valor anterior; `None` si el celular no tenía ninguno.
+    pub animaciones: BTreeMap<String, Option<String>>,
+}
+
+impl Registro {
+    pub fn cambios(&self) -> usize {
+        self.desactivadas.len() + usize::from(!self.animaciones.is_empty())
+    }
+}
+
+pub fn paquetes(texto: &str) -> BTreeSet<String> {
+    texto.lines().filter_map(|l| l.trim().strip_prefix("package:")).map(|p| p.trim().to_string()).collect()
+}
+
+/// Lee `df -k /data`: … bloques, usados, disponibles, porcentaje, ruta.
+pub fn espacio(df: &str) -> Option<Espacio> {
+    let campos: Vec<&str> = df.lines().skip(1).flat_map(str::split_whitespace).collect();
+    let i = campos.iter().position(|c| c.ends_with('%'))?;
+    let kb = |n: usize| campos.get(i.checked_sub(n)?)?.parse::<u64>().ok();
+    Some(Espacio { total: kb(3)? * 1024, libre: kb(1)? * 1024 })
+}
+
+pub fn memoria(meminfo: &str) -> Option<u64> {
+    let kb: u64 = meminfo.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.split_whitespace().next()?.parse().ok()?;
+    Some(kb * 1024)
+}
+
+/// Un valor de escala tal como lo devuelve `settings get`: vacío o `null` es «sin valor».
+/// Un texto que no sea un número no se acepta, porque después se vuelve a escribir.
+pub fn escala(texto: &str) -> Result<Option<String>, ()> {
+    match texto.trim() {
+        "" | "null" => Ok(None),
+        v if v.parse::<f32>().is_ok_and(|n| (0.0..=10.0).contains(&n)) => Ok(Some(v.to_string())),
+        _ => Err(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_lista_no_toca_lo_esencial() {
+        let mut vistos = BTreeSet::new();
+        for a in APPS {
+            assert!(vistos.insert(a.paquete), "repetido: {}", a.paquete);
+            assert!(a.paquete.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_'));
+            for p in ["com.android.", "com.google.android.gms", "com.google.android.gsf", "launcher", "dialer", "telephony", "messaging", "contacts", "inputmethod", "honeyboard", "systemui", "settings", "knox"] {
+                assert!(!a.paquete.contains(p), "{} es esencial", a.paquete);
+            }
+        }
+    }
+
+    #[test]
+    fn lee_espacio_memoria_y_escalas() {
+        let e = espacio("Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 24000000 20000000 3900000 84% /data\n").unwrap();
+        assert_eq!((e.total, e.libre), (24_000_000 * 1024, 3_900_000 * 1024));
+        // Algunos celulares parten la línea cuando el nombre es largo.
+        assert!(espacio("Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/largo\n 10 5 5 50% /data").is_some());
+        assert_eq!(espacio("df: error"), None);
+        assert_eq!(memoria("MemTotal:        2806464 kB\nMemFree: 1 kB"), Some(2806464 * 1024));
+        assert_eq!(escala("null\n"), Ok(None));
+        assert_eq!(escala("1.0\n"), Ok(Some("1.0".into())));
+        assert_eq!(escala("1; reboot"), Err(()));
+    }
+}

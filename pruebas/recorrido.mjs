@@ -11,7 +11,7 @@ const titulo=t=>hasta(`document.querySelector('h1')?.textContent===${JSON.string
 const clic=async t=>{await hasta(`[...document.querySelectorAll('main button,nav button')].some(b=>b.textContent===${JSON.stringify(t)}&&!b.disabled&&!b.hidden)`);await ev(`[...document.querySelectorAll('main button,nav button')].find(b=>b.textContent===${JSON.stringify(t)}&&!b.disabled&&!b.hidden).click()`)};
 const tocar=async()=>{await hasta(`!document.querySelector('#celular').disabled`);await ev(`document.querySelector('#celular').click()`)};
 const escribir=t=>ev(`(()=>{const i=document.querySelector('input[type=text]');i.value='${t}';i.dispatchEvent(new Event('input'))})()`);
-const empezar=async s=>{await ev(`(()=>{const x=document.querySelector('select');x.value='${s}'})()`);await clic('Empezar simulación');await titulo('Conecta tu celular');await clic('Buscar celular');await tocar();await clic('Continuar')};
+const empezar=async s=>{await ev(`(()=>{const x=document.querySelector('select');x.value='${s}'})()`);await clic('Empezar simulación');await titulo('Conecta tu celular');await clic('Buscar celular');await tocar();await clic('Buscarle un sistema nuevo')};
 const error=()=>hasta(`!!document.querySelector('.aviso.mal.error')`).then(()=>ev(`document.querySelector('.aviso.mal.error').textContent`));
 const revisar=async()=>{await clic('Continuar');await titulo('Antes de empezar');await ev(`document.querySelectorAll('input[type=checkbox]').forEach(c=>c.click())`)};
 let mal=0;try{
@@ -31,6 +31,10 @@ let mal=0;try{
  await hasta(`document.querySelector('#pantalla').textContent.includes('APPLY UPDATE')`);await foto('07-recovery');await tocar();await dormir(2200);await foto('08-instalando');
  await titulo('Tu celular tiene sistema nuevo');await foto('09-final');console.log('OK flujo completo');
  await clic('Volver al inicio');await titulo(inicio);
+ await empezar('samsung');await clic('Aligerar este celular');await titulo('Aligerar tu celular');await foto('15-aligerar');
+ await ev(`[...document.querySelectorAll('.lista label')].find(l=>l.innerText.startsWith('Bixby')).click()`);await clic('Aligerar');
+ await titulo('Tu celular quedó más ligero');await foto('16-aligerado');console.log('aligerar:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | '));
+ await clic('Volver a la lista');await titulo('Aligerar tu celular');await clic('Deshacer los cambios');await titulo('Todo volvió a como estaba');console.log('OK deshacer');await clic('Volver al inicio');await titulo(inicio);
  for(const[s,t]of[['samsung','Renueva no puede instalarlo por ti'],['sin_sistema','Tu celular no es compatible']]){await empezar(s);await titulo(t);await foto('10-'+s);console.log('OK',s);await clic('Volver al inicio');await titulo(inicio)}
  for(const s of['bateria_baja','android_equivocado']){await empezar(s);await titulo('Tu celular es compatible');await revisar();await dormir(400);console.log('OK',s,'bloqueado:',await ev(`[...document.querySelectorAll('main button')].find(b=>b.textContent==='Continuar').disabled`));await foto('11-'+s);await clic('Volver al inicio');await titulo(inicio)}
  await empezar('descarga_danada');await titulo('Tu celular es compatible');await revisar();await clic('Continuar');await clic('Descargar');console.log('dañada:',await error());await clic('Volver al inicio');await titulo(inicio);

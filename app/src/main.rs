@@ -3,6 +3,7 @@
 use renueva_core::catalogo::{Compatibilidad, EntradaRecovery, Oficial};
 use renueva_core::dispositivo::Modo;
 use renueva_core::herramientas::{self, Reales};
+use renueva_core::ligero::{Analisis, Informe};
 use renueva_core::sesion::{Deteccion, EstadoDesbloqueo, FinInstalacion, Revision, Sesion};
 use renueva_core::simulador::{Escenario, Simulador};
 use serde::Serialize;
@@ -196,6 +197,21 @@ async fn terminar(app: AppHandle) -> Respuesta<()> {
     con(app, |s, _| s.terminar()).await
 }
 
+#[tauri::command]
+async fn analizar(app: AppHandle) -> Respuesta<Analisis> {
+    con(app, |s, _| s.analizar()).await
+}
+
+#[tauri::command]
+async fn aligerar(app: AppHandle, paquetes: Vec<String>, animaciones: bool, caches: bool) -> Respuesta<Informe> {
+    con(app, move |s, a| s.aligerar(&paquetes, animaciones, caches, &mut avisar(a))).await
+}
+
+#[tauri::command]
+async fn deshacer(app: AppHandle) -> Respuesta<Informe> {
+    con(app, |s, a| s.deshacer(&mut avisar(a))).await
+}
+
 /// Solo en simulación: hace lo que la persona haría en el celular.
 #[tauri::command]
 fn tocar(estado: State<App>) -> Respuesta<&'static str> {
@@ -223,7 +239,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             iniciar, instalar_herramientas, detectar, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
-            terminar, tocar, abrir_enlace
+            terminar, analizar, aligerar, deshacer, tocar, abrir_enlace
         ])
         .run(tauri::generate_context!());
     if let Err(e) = r {

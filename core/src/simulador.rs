@@ -7,6 +7,7 @@ use crate::error::{Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -40,6 +41,10 @@ pub struct Celular {
     pub instalado: bool,
     /// Órdenes que escriben o borran, en orden.
     pub escrituras: Vec<String>,
+    pub activas: BTreeSet<String>,
+    pub desactivadas: BTreeSet<String>,
+    pub ajustes: BTreeMap<String, String>,
+    temporales_kb: u64,
 }
 
 #[derive(Clone)]
@@ -53,6 +58,22 @@ fn contenido(nombre: &str) -> Vec<u8> {
     let semilla = nombre.len() as u8;
     (0..n).map(|i: usize| (i as u8).wrapping_mul(31) ^ (i >> 8) as u8 ^ semilla).collect()
 }
+
+/// Aplicaciones del celular simulado, incluidas algunas esenciales que nunca deben tocarse.
+const INSTALADAS: &[&str] = &[
+    "com.android.systemui",
+    "com.samsung.android.dialer",
+    "com.facebook.system",
+    "com.facebook.appmanager",
+    "com.facebook.services",
+    "com.ironsrc.aura.tmo",
+    "com.facebook.katana",
+    "com.samsung.android.bixby.agent",
+    "com.samsung.android.arzone",
+    "com.microsoft.skydrive",
+];
+/// El simulador se niega a desactivar esta, como hacen algunos fabricantes.
+pub const PROTEGIDA: &str = "com.samsung.android.bixby.agent";
 
 const ZIP: &str = "lineage-22.2-20261226-nightly-sargo-signed.zip";
 
@@ -70,6 +91,10 @@ impl Simulador {
                 formateado: false,
                 instalado: false,
                 escrituras: vec![],
+                activas: INSTALADAS.iter().map(|p| p.to_string()).collect(),
+                desactivadas: ["com.google.android.videos".to_string()].into(),
+                ajustes: [("window_animation_scale".to_string(), "1.0".to_string())].into(),
+                temporales_kb: 1_400_000,
             })),
             pausa,
         }
@@ -150,6 +175,46 @@ impl Herramientas for Simulador {
             (Programa::Adb, ["shell", "getprop"]) => bien(&Self::propiedades(&c)),
             (Programa::Adb, ["shell", "dumpsys", "battery"]) => {
                 bien(if c.escenario == Escenario::BateriaBaja { "  level: 23\n" } else { "  level: 88\n" })
+            }
+            (Programa::Adb, ["shell", "cat", "/proc/meminfo"]) => bien("MemTotal:        2806464 kB\n"),
+            (Programa::Adb, ["shell", "df", "-k", "/data"]) => bien(&format!(
+                "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 24000000 1 {} 84% /data\n",
+                4_900_000 - c.temporales_kb
+            )),
+            (Programa::Adb, ["shell", "pm", "list", "packages", filtro, "--user", "0"]) => {
+                let l = if *filtro == "-d" { &c.desactivadas } else { &c.activas };
+                bien(&l.iter().map(|p| format!("package:{p}\n")).collect::<String>())
+            }
+            (Programa::Adb, ["shell", "pm", "disable-user", "--user", "0", p]) => {
+                drop(c);
+                std::thread::sleep(self.pausa * 5);
+                let mut c = self.ver();
+                if *p == PROTEGIDA {
+                    return mal("java.lang.SecurityException: Cannot disable a protected package");
+                }
+                if c.activas.remove(*p) {
+                    c.desactivadas.insert(p.to_string());
+                }
+                bien("new state: disabled-user")
+            }
+            (Programa::Adb, ["shell", "pm", "enable", "--user", "0", p]) => {
+                if c.desactivadas.remove(*p) {
+                    c.activas.insert(p.to_string());
+                }
+                bien("new state: enabled")
+            }
+            (Programa::Adb, ["shell", "pm", "trim-caches", _]) => {
+                c.temporales_kb = 0;
+                bien("")
+            }
+            (Programa::Adb, ["shell", "settings", "get", "global", k]) => bien(c.ajustes.get(*k).map_or("null", String::as_str)),
+            (Programa::Adb, ["shell", "settings", "put", "global", k, v]) => {
+                c.ajustes.insert(k.to_string(), v.to_string());
+                bien("")
+            }
+            (Programa::Adb, ["shell", "settings", "delete", "global", k]) => {
+                c.ajustes.remove(*k);
+                bien("Deleted 1 rows")
             }
             (Programa::Adb, ["shell", "ls", ..]) => bien(""),
             (Programa::Adb, ["pull", ..]) => {

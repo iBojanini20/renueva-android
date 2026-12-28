@@ -7,6 +7,7 @@ use crate::catalogo::{self, Compatibilidad, Desbloqueo, EntradaRecovery, Ficha, 
 use crate::dispositivo::{self as disp, Conexion, Dispositivo, Modo};
 use crate::error::{aviso, Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
+use crate::ligero::{self, Analisis, Informe, Registro};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -619,6 +620,184 @@ impl Sesion {
             return aviso("Todavía no se ha instalado nada.");
         }
         self.cambiar(|e| e.instalado = true)
+    }
+}
+
+// --- Aligerar sin cambiar el sistema ----------------------------------------------------
+
+impl Sesion {
+    fn encendido(&self) -> Result<Dispositivo> {
+        let d = self.dispositivo()?;
+        if self.modo(&d.serie)? != Some(Modo::Android) {
+            return aviso("Enciende el celular con normalidad, conéctalo y acepta la depuración USB.");
+        }
+        Ok(d)
+    }
+
+    fn shell(&self, serie: &str, args: &[&str]) -> Result<Salida> {
+        let mut todos = vec!["shell"];
+        todos.extend_from_slice(args);
+        self.dirigida(Programa::Adb, serie, &todos, Some(Duration::from_secs(60)))
+    }
+
+    /// Un registro por celular. La serie se resume para que sirva como nombre de archivo.
+    fn ruta_registro(&self, serie: &str) -> PathBuf {
+        let h = format!("{:x}", Sha256::digest(serie.as_bytes()));
+        self.carpeta.join(format!("aligerado-{}.json", &h[..16]))
+    }
+
+    fn leer_registro(&self, serie: &str) -> Result<Registro> {
+        match std::fs::read(self.ruta_registro(serie)) {
+            Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::Formato(e.to_string())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Registro::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn guardar_registro(&self, serie: &str, r: &Registro) -> Result<()> {
+        let datos = serde_json::to_vec_pretty(r).map_err(|e| Error::Formato(e.to_string()))?;
+        let ruta = self.ruta_registro(serie);
+        let nueva = ruta.with_extension("nuevo");
+        std::fs::write(&nueva, datos)?;
+        std::fs::rename(nueva, ruta)?;
+        Ok(())
+    }
+
+    /// Paquetes instalados o, con `-d` y `-e`, solo los desactivados o activos.
+    fn paquetes(&self, serie: &str, filtro: &str) -> Result<BTreeSet<String>> {
+        let s = self.shell(serie, &["pm", "list", "packages", filtro, "--user", "0"])?;
+        Ok(ligero::paquetes(&Self::exigir_ok(s, "No se pudo leer la lista de aplicaciones.")?.texto))
+    }
+
+    fn espacio(&self, serie: &str) -> Result<Option<ligero::Espacio>> {
+        Ok(ligero::espacio(&self.shell(serie, &["df", "-k", "/data"])?.texto))
+    }
+
+    fn escala(&self, serie: &str, clave: &str) -> Result<Option<String>> {
+        let s = Self::exigir_ok(self.shell(serie, &["settings", "get", "global", clave])?, "No se pudieron leer las animaciones.")?;
+        ligero::escala(&s.texto).map_err(|()| Error::Formato("valor de animación desconocido".into()))
+    }
+
+    pub fn analizar(&self) -> Result<Analisis> {
+        let _t = self.turno()?;
+        let d = self.encendido()?;
+        let activos = self.paquetes(&d.serie, "-e")?;
+        let mut rapidas = true;
+        for c in ligero::ANIMACIONES {
+            let lenta = self.escala(&d.serie, c)?.and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0) > 0.5;
+            rapidas &= !lenta;
+        }
+        Ok(Analisis {
+            memoria: ligero::memoria(&self.shell(&d.serie, &["cat", "/proc/meminfo"])?.texto),
+            espacio: self.espacio(&d.serie)?,
+            apps: ligero::APPS.iter().filter(|a| activos.contains(a.paquete)).copied().collect(),
+            animaciones_rapidas: rapidas,
+            por_deshacer: self.leer_registro(&d.serie)?.cambios(),
+        })
+    }
+
+    /// Desactiva las aplicaciones elegidas (sin borrarlas), agiliza animaciones y vacía cachés.
+    pub fn aligerar(&self, elegidas: &[String], animaciones: bool, caches: bool, progreso: Progreso) -> Result<Informe> {
+        let _t = self.turno()?;
+        let apps = elegidas
+            .iter()
+            .map(|p| ligero::app(p).ok_or_else(|| Error::Aviso("Una de las aplicaciones no está en la lista segura. No se cambió nada.".into())))
+            .collect::<Result<Vec<_>>>()?;
+        let d = self.encendido()?;
+        let mut registro = self.leer_registro(&d.serie)?;
+        let mut informe = Informe::default();
+        let activos = self.paquetes(&d.serie, "-e")?;
+        let total = apps.len() as u64 + 2;
+        for (i, a) in apps.iter().enumerate() {
+            progreso(a.nombre, i as u64, total);
+            // Lo que ya estaba desactivado no es cosa nuestra: tampoco se reactivará.
+            if !activos.contains(a.paquete) {
+                continue;
+            }
+            registro.desactivadas.insert(a.paquete.into());
+            self.guardar_registro(&d.serie, &registro)?;
+            self.shell(&d.serie, &["pm", "disable-user", "--user", "0", a.paquete])?;
+        }
+        // Se cree a la lista del celular, no a la respuesta de cada orden.
+        let desactivados = self.paquetes(&d.serie, "-d")?;
+        for a in apps.iter().filter(|a| activos.contains(a.paquete)) {
+            if desactivados.contains(a.paquete) {
+                informe.hechas.push(a.nombre.into());
+            } else {
+                registro.desactivadas.remove(a.paquete);
+                informe.fallidas.push(a.nombre.into());
+            }
+        }
+        self.guardar_registro(&d.serie, &registro)?;
+
+        if animaciones {
+            progreso("Animaciones", total - 2, total);
+            let mut bien = true;
+            for c in ligero::ANIMACIONES {
+                let actual = self.escala(&d.serie, c)?;
+                registro.animaciones.entry(c.into()).or_insert(actual);
+                self.guardar_registro(&d.serie, &registro)?;
+                bien &= self.shell(&d.serie, &["settings", "put", "global", c, ligero::ANIMACION_RAPIDA])?.ok;
+            }
+            if bien { &mut informe.hechas } else { &mut informe.fallidas }.push("Animaciones más rápidas".into());
+        }
+        if caches {
+            progreso("Archivos temporales", total - 1, total);
+            let antes = self.espacio(&d.serie)?;
+            let ok = self.shell(&d.serie, &["pm", "trim-caches", "999999999999"])?.ok;
+            if ok { &mut informe.hechas } else { &mut informe.fallidas }.push("Vaciar archivos temporales".into());
+            if let (Some(a), Some(b)) = (antes, self.espacio(&d.serie)?) {
+                informe.liberado = b.libre.saturating_sub(a.libre);
+            }
+        }
+        progreso("Listo", total, total);
+        Ok(informe)
+    }
+
+    /// Devuelve el celular a como estaba. Lo que no se pueda deshacer queda anotado para reintentar.
+    pub fn deshacer(&self, progreso: Progreso) -> Result<Informe> {
+        let _t = self.turno()?;
+        let d = self.encendido()?;
+        let mut registro = self.leer_registro(&d.serie)?;
+        let mut informe = Informe::default();
+        let pendientes: Vec<_> = registro.desactivadas.iter().cloned().collect();
+        let total = pendientes.len() as u64 + 1;
+        for (i, p) in pendientes.iter().enumerate() {
+            // El registro es un archivo y pudo cambiar: solo se usa si está en la lista segura.
+            let Some(a) = ligero::app(p) else { continue };
+            progreso(a.nombre, i as u64, total);
+            self.shell(&d.serie, &["pm", "enable", "--user", "0", a.paquete])?;
+        }
+        let desactivados = self.paquetes(&d.serie, "-d")?;
+        for p in pendientes {
+            let nombre = ligero::app(&p).map_or(p.clone(), |a| a.nombre.into());
+            if desactivados.contains(&p) {
+                informe.fallidas.push(nombre);
+            } else {
+                registro.desactivadas.remove(&p);
+                informe.hechas.push(nombre);
+            }
+        }
+        if !registro.animaciones.is_empty() {
+            progreso("Animaciones", total - 1, total);
+            for (c, valor) in registro.animaciones.clone() {
+                if !ligero::ANIMACIONES.contains(&c.as_str()) {
+                    continue;
+                }
+                let valor = valor.map(|v| ligero::escala(&v)).transpose().ok().flatten().flatten();
+                let s = match &valor {
+                    Some(v) => self.shell(&d.serie, &["settings", "put", "global", &c, v])?,
+                    None => self.shell(&d.serie, &["settings", "delete", "global", &c])?,
+                };
+                if s.ok {
+                    registro.animaciones.remove(&c);
+                }
+            }
+            if registro.animaciones.is_empty() { &mut informe.hechas } else { &mut informe.fallidas }.push("Animaciones originales".into());
+        }
+        self.guardar_registro(&d.serie, &registro)?;
+        progreso("Listo", total, total);
+        Ok(informe)
     }
 }
 

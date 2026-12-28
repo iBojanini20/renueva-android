@@ -3,6 +3,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const PASOS = ['Conectar', 'Compatibilidad', 'Revisión', 'Descarga', 'Desbloqueo', 'Instalación'];
+const APARTE = -1; // pantallas que no son parte de los seis pasos
 const ESCENARIOS = [
   ['normal', 'Todo sale bien'],
   ['con_particiones', 'Modelo con pasos extra de arranque'],
@@ -10,7 +11,7 @@ const ESCENARIOS = [
   ['android_equivocado', 'Versión de Android equivocada'],
   ['descarga_danada', 'La descarga llega dañada'],
   ['desbloqueo_rechazado', 'El celular rechaza el desbloqueo'],
-  ['samsung', 'Un Samsung (solo guía)'],
+  ['samsung', 'Un Samsung: solo se puede aligerar'],
   ['sin_sistema', 'Modelo sin sistema disponible'],
 ];
 
@@ -51,6 +52,7 @@ function mostrar(paso, ...contenido) {
     if (i + 1 === paso) li.setAttribute('aria-current', 'step');
     return li;
   }));
+  $('riel').hidden = paso === APARTE;
   $('reiniciar').hidden = paso === 0;
   return vista;
 }
@@ -179,7 +181,7 @@ function conectar(mensaje) {
       h('dt', {}, 'Código'), h('dd', {}, x.codigo),
       h('dt', {}, 'Android'), h('dd', {}, x.android || 'no lo informa'),
       h('dt', {}, 'Batería'), h('dd', {}, x.bateria === null ? 'no la informa' : `${x.bateria} %`))),
-    h('div', { class: 'fila' }, boton('Continuar', compatibilidad, 'principal')));
+    h('div', { class: 'fila' }, boton('Buscarle un sistema nuevo', compatibilidad, 'principal'), boton('Solo aligerarlo', aligerado)));
     res.style.display = 'grid';
     res.style.gap = '16px';
     celular(['', '  Conectado', '', `  ${x.modelo}`]);
@@ -222,11 +224,73 @@ function compatibilidad() {
         h('h1', {}, c.nivel === 'guia' ? 'Renueva no puede instalarlo por ti' : 'Tu celular no es compatible'),
         motivos,
         h('p', {}, c.nivel === 'guia' ? 'La wiki de LineageOS tiene información sobre este modelo, pero hay que seguirla a mano y con cuidado.' : 'Instalar un sistema hecho para otro modelo puede dañarlo, así que Renueva se detiene aquí.'),
-        h('p', {}, 'No se ha cambiado nada en tu celular.'),
-        h('div', { class: 'fila' }, c.guia ? enlace('Abrir la página oficial', 'guia') : null, boton('Probar con otro celular', () => conectar())));
+        h('p', {}, 'Lo que sí puedes hacer es aligerarlo: quitar del medio aplicaciones de relleno y agilizarlo, sin borrar nada y con opción de deshacer.'),
+        h('div', { class: 'fila' }, boton('Aligerar este celular', aligerado, 'principal'), c.guia ? enlace('Abrir la página oficial', 'guia') : null, boton('Probar con otro celular', () => conectar())));
       celular(['', '  Sin cambios.']);
     }
   });
+}
+
+// --- Aligerar sin cambiar el sistema --------------------------------------------------
+
+function aligerado() {
+  const v = mostrar(APARTE, h('h1', {}, 'Mirando qué se puede aligerar'), h('p', { class: 'suave' }, 'Solo se leen datos del celular.'));
+  celular(['', '  Revisando…']);
+  hacer(async () => {
+    let a;
+    try { a = await invoke('analizar'); } catch (e) {
+      if (v === vista) zona.append(h('div', { class: 'fila' }, boton('Intentar de nuevo', aligerado, 'principal')));
+      throw e;
+    }
+    if (v !== vista) return;
+    const elegidas = new Set(a.apps.filter((x) => x.grupo === 'recomendada').map((x) => x.paquete));
+    let animaciones = !a.animaciones_rapidas;
+    let caches = true;
+    const aplicar = boton('Aligerar', () => hacer(async () => {
+      resultado(await invoke('aligerar', { paquetes: [...elegidas], animaciones, caches }), false);
+    }), 'principal');
+    const actualizar = () => { aplicar.disabled = !elegidas.size && !animaciones && !caches; };
+    const opcion = (titulo, detalle, marcada, cambiar) => {
+      const c = h('input', { type: 'checkbox', checked: marcada, onchange: () => { cambiar(c.checked); actualizar(); } });
+      return h('li', {}, h('label', {}, c, h('span', {}, h('strong', {}, titulo), h('span', { class: 'suave' }, detalle))));
+    };
+    const grupo = (g) => a.apps.filter((x) => x.grupo === g).map((x) => opcion(x.nombre, x.detalle, elegidas.has(x.paquete), (si) => { if (si) elegidas.add(x.paquete); else elegidas.delete(x.paquete); }));
+    const recomendadas = grupo('recomendada');
+    const opcionales = grupo('opcional');
+    const b = barra();
+    mostrar(APARTE,
+      h('h1', {}, 'Aligerar tu celular'),
+      h('p', {}, 'Conserva tu sistema, tus fotos y tus cuentas. Las aplicaciones se desactivan, no se borran, y puedes devolver todo a como estaba.'),
+      h('dl', {},
+        a.memoria ? [h('dt', {}, 'Memoria'), h('dd', {}, gb(a.memoria))] : [],
+        a.espacio ? [h('dt', {}, 'Espacio libre'), h('dd', {}, `${gb(a.espacio.libre)} de ${gb(a.espacio.total)}`)] : []),
+      a.por_deshacer ? h('div', { class: 'aviso fila' }, 'Renueva ya hizo cambios en este celular.', boton('Deshacer los cambios', () => hacer(async () => { resultado(await invoke('deshacer'), true); }))) : null,
+      h('h2', {}, 'Ajustes generales'),
+      h('ul', { class: 'lista' },
+        a.animaciones_rapidas ? null : opcion('Animaciones más rápidas', 'Las pantallas cambian en la mitad del tiempo.', true, (si) => { animaciones = si; }),
+        opcion('Vaciar archivos temporales', 'Libera espacio. Las aplicaciones los vuelven a crear cuando los necesitan.', true, (si) => { caches = si; })),
+      recomendadas.length ? h('h2', {}, 'Trabajan a escondidas') : null,
+      recomendadas.length ? h('p', { class: 'suave' }, 'Instalan publicidad o funcionan sin que las uses. Conviene desactivarlas.') : null,
+      recomendadas.length ? h('ul', { class: 'lista' }, recomendadas) : null,
+      opcionales.length ? h('h2', {}, 'Tú decides') : null,
+      opcionales.length ? h('p', { class: 'suave' }, 'Marca solo las que no uses: desaparecerán del menú.') : null,
+      opcionales.length ? h('ul', { class: 'lista' }, opcionales) : null,
+      h('div', { class: 'fila' }, aplicar), b);
+    alAvanzar = alAvanzarDe(b);
+    actualizar();
+    celular(['', '  Conectado', '', '  Nada ha', '  cambiado aún.']);
+  });
+}
+
+function resultado(r, deshecho) {
+  mostrar(APARTE,
+    h('h1', {}, deshecho ? (r.fallidas.length ? 'Quedaron cambios por deshacer' : 'Todo volvió a como estaba') : (r.hechas.length ? 'Tu celular quedó más ligero' : 'No se hizo ningún cambio')),
+    r.liberado ? h('p', {}, `Se liberaron ${gb(r.liberado)}.`) : null,
+    r.hechas.length ? aviso('', deshecho ? 'Se restauró:' : 'Listo:', h('ul', {}, r.hechas.map((x) => h('li', {}, x)))) : null,
+    r.fallidas.length ? aviso('ojo', 'El celular no lo permitió:', h('ul', {}, r.fallidas.map((x) => h('li', {}, x)))) : null,
+    deshecho ? null : h('p', {}, 'Reinícialo una vez para que se note. Si echas algo de menos, vuelve aquí y deshaz los cambios; hazlo desde este mismo computador.'),
+    h('div', { class: 'fila' }, boton('Volver a la lista', aligerado, 'principal')));
+  celular(deshecho ? ['', '  Como antes.'] : ['', '  Más ligero.', '', '  Reiníciame', '  una vez.']);
 }
 
 // --- 3. Revisión ----------------------------------------------------------------------
