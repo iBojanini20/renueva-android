@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use renueva_core::apple::{self, Deteccion as DeteccionApple, EscenarioApple, SesionApple};
 use renueva_core::catalogo::{Compatibilidad, EntradaRecovery, Oficial};
 use renueva_core::dispositivo::Modo;
 use renueva_core::herramientas::{self, Reales};
@@ -20,6 +21,10 @@ type Respuesta<T> = Result<T, String>;
 #[derive(Default)]
 struct App {
     sesion: Mutex<Option<Arc<Sesion>>>,
+    /// Sesión de iPhone: una ayuda modesta, aparte del flujo de Android.
+    apple: Mutex<Option<Arc<SesionApple>>>,
+    /// La sesión de iPhone actual es simulada.
+    apple_simulado: Mutex<bool>,
     simulador: Mutex<Option<Simulador>>,
     guia: Mutex<Option<String>>,
     /// Páginas de los sistemas encontrados, por identificador.
@@ -306,10 +311,68 @@ fn abrir_enlace(estado: State<App>, cual: &str) -> Respuesta<()> {
         "controladores" => "https://developer.android.com/studio/run/oem-usb",
         "motorola" => "https://motorola-global-portal.custhelp.com/app/standalone/bootloader/unlock-your-device-a",
         "xiaomi" => "https://en.miui.com/unlock/download_en.html",
+        "apple_herramientas" => "https://libimobiledevice.org/",
+        "apple_controladores" => "https://support.apple.com/es-es/HT212599",
         "guia" => guia.as_deref().ok_or("No hay una guía para este modelo.")?,
         _ => cual.strip_prefix("sistema-").and_then(|id| guias.get(id)).ok_or("Enlace desconocido.")?,
     };
     open::that(url).map_err(|e| e.to_string())
+}
+
+// --- iPhone: ver espacio y copiar fotos (dentro de lo que permite Apple) ----------------
+
+/// Abre la sesión de iPhone. Devuelve `false` si faltan los programas de libimobiledevice.
+#[tauri::command]
+async fn iniciar_iphone(app: AppHandle, simulacion: Option<EscenarioApple>) -> Respuesta<bool> {
+    let base = datos(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let estado = app.state::<App>();
+        guardar(&estado.apple_simulado, simulacion.is_some());
+        if let Some(e) = simulacion {
+            let sim = apple::AppleSimulado::nuevo(e, Duration::from_millis(60));
+            guardar(&estado.apple, Some(Arc::new(SesionApple::nueva(Box::new(sim)))));
+            return Ok(true);
+        }
+        let Some(h) = apple::Reales::en(&base.join("libimobiledevice")) else {
+            guardar(&estado.apple, None);
+            return Ok(false);
+        };
+        guardar(&estado.apple, Some(Arc::new(SesionApple::nueva(Box::new(h)))));
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Ejecuta fuera del hilo de la interfaz, con la sesión de iPhone.
+async fn con_apple<T, F>(app: AppHandle, f: F) -> Respuesta<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&SesionApple, &AppHandle) -> renueva_core::Result<T> + Send + 'static,
+{
+    let s = copia(&app.state::<App>().apple).ok_or("Primero abre la sección de iPhone.")?;
+    tauri::async_runtime::spawn_blocking(move || f(&s, &app))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn detectar_iphone(app: AppHandle) -> Respuesta<DeteccionApple> {
+    con_apple(app, |s, _| s.detectar()).await
+}
+
+#[tauri::command]
+async fn respaldar_fotos_iphone(app: AppHandle) -> Respuesta<apple::Respaldo> {
+    let simulado = copia(&app.state::<App>().apple_simulado);
+    let base = if simulado {
+        datos(&app)?.join("simulacion-iphone")
+    } else {
+        app.path().document_dir().map_err(|e| e.to_string())?.join("Renueva")
+    };
+    let segundos = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+    let destino = base.join(format!("iphone-fotos-{segundos}"));
+    con_apple(app, move |s, a| s.respaldar(&destino, &mut avisar(a))).await
 }
 
 fn main() {
@@ -318,7 +381,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             iniciar, instalar_herramientas, detectar, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
-            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, tocar, abrir_enlace
+            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, tocar, abrir_enlace,
+            iniciar_iphone, detectar_iphone, respaldar_fotos_iphone
         ])
         .run(tauri::generate_context!());
     if let Err(e) = r {

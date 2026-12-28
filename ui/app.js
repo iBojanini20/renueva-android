@@ -14,6 +14,11 @@ const ESCENARIOS = [
   ['samsung', 'Un Samsung: solo se puede aligerar'],
   ['sin_sistema', 'Modelo sin sistema disponible'],
 ];
+const ESCENARIOS_IPHONE = [
+  ['normal', 'Un iPhone con fotos'],
+  ['sin_iphone', 'Ningún iPhone conectado'],
+  ['varios', 'Dos iPhone a la vez'],
+];
 
 const $ = (id) => document.getElementById(id);
 const zona = $('paso');
@@ -150,6 +155,7 @@ function inicio() {
   sistema = null;
   $('titulo-celular').textContent = 'Tu celular';
   const sel = h('select', { 'aria-label': 'Situación que se simula' }, ESCENARIOS.map(([v, t]) => h('option', { value: v }, t)));
+  const selI = h('select', { 'aria-label': 'Situación de iPhone que se simula' }, ESCENARIOS_IPHONE.map(([v, t]) => h('option', { value: v }, t)));
   mostrar(0,
     h('h1', {}, 'Dale un sistema nuevo a tu celular viejo'),
     h('p', {}, 'Renueva te guía paso a paso para instalar un Android actualizado y sin aplicaciones de relleno, como LineageOS, u otro sistema que elijas.'),
@@ -164,7 +170,11 @@ function inicio() {
       simulado = true;
       $('titulo-celular').textContent = 'Celular simulado';
       conectar();
-    }))));
+    }))),
+    h('h2', {}, '¿Tienes un iPhone?'),
+    h('p', { class: 'suave' }, 'En iPhone no se puede instalar otro sistema ni desactivar aplicaciones: Apple no lo permite. Lo que sí puedes hacer es ver cuánto espacio le queda y copiar tus fotos al computador para luego borrarlas en el iPhone.'),
+    h('div', { class: 'fila' }, boton('Ayuda para mi iPhone', () => entrarIphone(null)),
+      selI, boton('Practicar con iPhone', () => entrarIphone(selI.value))));
   celular(['', '', '  Hola.', '', '  Todavía', '  sirvo.'], 'Aquí verás lo que debería aparecer en tu celular.');
 }
 
@@ -394,6 +404,89 @@ function resultado(r, deshecho) {
     deshecho ? null : h('p', {}, 'Reinícialo una vez para que se note. Si echas algo de menos, vuelve aquí y deshaz los cambios; hazlo desde este mismo computador.'),
     h('div', { class: 'fila' }, boton('Volver a la lista', aligerado, 'principal')));
   celular(deshecho ? ['', '  Como antes.'] : ['', '  Más ligero.', '', '  Reiníciame', '  una vez.']);
+}
+
+// --- iPhone: ver espacio y copiar fotos -----------------------------------------------
+
+function entrarIphone(simulacion) {
+  simulado = false;
+  $('titulo-celular').textContent = simulacion ? 'iPhone simulado' : 'Tu iPhone';
+  hacer(async () => {
+    const ok = await invoke('iniciar_iphone', { simulacion });
+    if (ok) iphoneDetectar(); else iphoneHerramientas();
+  });
+}
+
+/** Faltan los programas de libimobiledevice o los controladores de Apple. */
+function iphoneHerramientas() {
+  mostrar(APARTE,
+    h('h1', {}, 'Faltan programas para hablar con el iPhone'),
+    h('p', {}, 'Para leer el iPhone y copiar sus fotos por el cable hacen falta dos cosas en Windows:'),
+    h('ul', { class: 'lista' },
+      h('li', {}, h('span', {}, h('strong', {}, 'Los controladores de Apple'), h('span', { class: 'suave' }, 'Vienen con «Apple Devices» o iTunes. Sin ellos Windows no reconoce el iPhone.'))),
+      h('li', {}, h('span', {}, h('strong', {}, 'libimobiledevice'), h('span', { class: 'suave' }, 'Programas libres (idevice_id, ideviceinfo y afcclient). Déjalos en la carpeta de Renueva o en el PATH.')))),
+    aviso('ojo', 'Instálalos, conecta el iPhone, toca «Confiar» en su pantalla y vuelve a intentarlo.'),
+    h('div', { class: 'fila' },
+      enlace('Descargar Apple Devices', 'apple_controladores'),
+      enlace('Descargar libimobiledevice', 'apple_herramientas')),
+    h('div', { class: 'fila' }, boton('Volver a intentar', () => entrarIphone(null), 'principal')));
+  celular(['', '  Conecta tu', '  iPhone por USB.'], '');
+}
+
+function iphoneDetectar() {
+  const v = mostrar(APARTE, h('h1', {}, 'Buscando tu iPhone'), h('p', { class: 'suave' }, 'Solo se leen datos del iPhone. No se borra ni se cambia nada.'));
+  celular(['', '  Buscando…']);
+  hacer(async () => {
+    let d;
+    try { d = await invoke('detectar_iphone'); } catch (e) {
+      if (v === vista) zona.append(h('div', { class: 'fila' }, boton('Intentar de nuevo', iphoneDetectar, 'principal')));
+      throw e;
+    }
+    if (v !== vista) return;
+    if (d.situacion !== 'listo') {
+      mostrar(APARTE,
+        h('h1', {}, d.situacion === 'varios' ? 'Hay más de un iPhone' : 'No se encontró ningún iPhone'),
+        aviso('ojo', d.situacion === 'varios'
+          ? 'Deja conectado solo el iPhone que quieres revisar y vuelve a buscar.'
+          : 'Conéctalo con un cable que transmita datos, desbloquéalo y toca «Confiar en este computador». Luego vuelve a buscar.'),
+        h('div', { class: 'fila' }, boton('Buscar de nuevo', iphoneDetectar, 'principal')));
+      celular(['', d.situacion === 'varios' ? '  Deja solo uno.' : '  Sin iPhone.']);
+      return;
+    }
+    iphoneResumen(d.iphone);
+  });
+}
+
+function iphoneResumen(x) {
+  const usado = x.total !== null && x.libre !== null ? x.total - x.libre : null;
+  const hecho = h('div');
+  const b = barra();
+  mostrar(APARTE,
+    h('h1', {}, `Tu ${x.modelo}`),
+    h('dl', {},
+      h('dt', {}, 'Modelo'), h('dd', {}, `${x.modelo} (${x.product_type})`),
+      h('dt', {}, 'iOS'), h('dd', {}, x.ios || 'no lo informa'),
+      x.total !== null ? [h('dt', {}, 'Almacenamiento'), h('dd', {}, `${gb(usado)} usados de ${gb(x.total)} · ${gb(x.libre)} libres`)] : []),
+    h('h2', {}, 'Copiar fotos y videos al computador'),
+    h('p', {}, 'Renueva copia la carpeta de tus fotos (DCIM) a este computador. No borra nada del iPhone: una vez que compruebes la copia, tú decides qué borrar en el propio iPhone para liberar espacio.'),
+    h('div', { class: 'fila' }, boton('Copiar mis fotos', () => {
+      trabajando('copiando fotos');
+      hacer(async () => {
+        const r = await invoke('respaldar_fotos_iphone');
+        hecho.replaceChildren(aviso('', r.archivos
+          ? `Se copiaron ${r.archivos} archivos en ${r.carpeta}. Ábrela y comprueba que estén tus fotos antes de borrarlas en el iPhone.`
+          : 'No se encontraron fotos para copiar.'));
+      });
+    }, 'principal')), b, hecho,
+    h('h2', {}, 'Liberar más espacio en el iPhone'),
+    h('p', { class: 'suave' }, 'Esto se hace en el propio iPhone, no desde el computador:'),
+    pasos(
+      'Ajustes → General → Almacenamiento del iPhone muestra qué ocupa más.',
+      'Activa «Desinstalar apps sin usar» (offload): quita la app pero guarda sus datos.',
+      'Borra lo que ya no uses y vacía «Eliminados recientemente» en Fotos.'),
+    h('div', { class: 'fila' }, boton('Buscar de nuevo', iphoneDetectar), boton('Volver al inicio', inicio)));
+  alAvanzar = alAvanzarDe(b);
+  celular(['', `  ${x.modelo}`, '', x.libre !== null ? `  ${gb(x.libre)} libres` : '  Conectado']);
 }
 
 // --- 3. Revisión ----------------------------------------------------------------------

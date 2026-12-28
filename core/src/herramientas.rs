@@ -49,11 +49,11 @@ pub struct Reales {
     carpeta: PathBuf,
 }
 
-fn exe(nombre: &str) -> String {
+pub(crate) fn exe(nombre: &str) -> String {
     if cfg!(windows) { format!("{nombre}.exe") } else { nombre.to_string() }
 }
 
-fn comando(ruta: &Path) -> Command {
+pub(crate) fn comando(ruta: &Path) -> Command {
     #[allow(unused_mut)]
     let mut c = Command::new(ruta);
     #[cfg(windows)]
@@ -87,7 +87,7 @@ impl Reales {
 }
 
 /// Separa por `\n` y `\r`, porque adb y fastboot reescriben la línea de progreso.
-fn leer_lineas(mut origen: impl Read, tx: mpsc::Sender<String>) {
+pub(crate) fn leer_lineas(mut origen: impl Read, tx: mpsc::Sender<String>) {
     let mut bloque = [0u8; 4096];
     let mut actual = Vec::new();
     while let Ok(n) = origen.read(&mut bloque) {

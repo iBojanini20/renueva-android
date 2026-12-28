@@ -8,10 +8,12 @@ El 27 de diciembre de 2026, 155 de las 812 fichas de LineageOS permitían la ins
 
 ## Siguiente
 
-1. Comprobar en el Galaxy A20 (SM-A205U) que «Deshacer los cambios» lo deja igual.
-2. Conseguir un celular compatible y probar los pasos 1 a 4, que no borran nada.
-3. Traducir las instrucciones de botones de cada modelo, que llegan en inglés.
-4. Hacer la primera instalación completa en un celular que se pueda arriesgar.
+1. iPhone: probar con un equipo real. Instalar libimobiledevice en Windows y confirmar que la
+   detección, el espacio y la copia de DCIM funcionan; revisar la orden exacta de `afcclient`.
+2. Comprobar en el Galaxy A20 (SM-A205U) que «Deshacer los cambios» lo deja igual.
+3. Conseguir un celular compatible y probar los pasos 1 a 4, que no borran nada.
+4. Traducir las instrucciones de botones de cada modelo, que llegan en inglés.
+5. Hacer la primera instalación completa en un celular que se pueda arriesgar.
 
 ## Después
 
@@ -33,6 +35,8 @@ El 27 de diciembre de 2026, 155 de las 812 fichas de LineageOS permitían la ins
 - La descarga de un sistema completo (cerca de 1 GB); sí se probó reanudar un archivo pequeño.
 - Un ZIP propio en un celular real.
 - Todo lo que dependa de un celular real: controladores, tiempos y mensajes de cada fabricante.
+- iPhone: la detección, el espacio y la copia de DCIM solo se probaron en simulación. Falta un
+  iPhone real con libimobiledevice instalado, y confirmar la orden de `afcclient` para traer DCIM.
 
 ## Celulares de prueba
 
@@ -53,6 +57,9 @@ El 27 de diciembre de 2026, 155 de las 812 fichas de LineageOS permitían la ins
 
 ## Diario
 
+- **2026-12-28:** sección de iPhone (`core/apple.rs`): dentro de lo que permite Apple, detecta el
+  iPhone, muestra modelo, iOS y espacio, y copia las fotos (DCIM) al computador por AFC. No instala
+  otro sistema ni aligera iOS (imposibles). Con libimobiledevice; simulador y pruebas incluidos.
 - **2026-12-28:** «Optimizar» ahora se enfoca en el núcleo del sistema (`ligero::NUCLEO`): mucho más rápido.
 - **2026-12-28:** medido en el A20: «Optimizar» baja el arranque ~21 % (ver `docs/mediciones.md`). Pantalla de terminal en las operaciones largas.
 - **2026-12-27:** idea, alcance y versión 0.1 con motor, interfaz, simulador y pruebas.
