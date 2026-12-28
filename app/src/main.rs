@@ -5,7 +5,7 @@ use renueva_core::dispositivo::Modo;
 use renueva_core::herramientas::{self, Reales};
 use renueva_core::ligero::{Analisis, Informe};
 use renueva_core::propio::Examen;
-use renueva_core::sesion::{Deteccion, Elegido, EstadoDesbloqueo, FinInstalacion, Revision, Sesion};
+use renueva_core::sesion::{Deteccion, Elegido, EstadoDesbloqueo, FinInstalacion, PruebaApp, Revision, Sesion};
 use renueva_core::simulador::{zip_propio, Escenario, Simulador};
 use renueva_core::sistemas::Busqueda;
 use serde::Serialize;
@@ -290,6 +290,11 @@ async fn deshacer(app: AppHandle) -> Respuesta<Informe> {
     con(app, |s, a| s.deshacer(&mut avisar(a))).await
 }
 
+#[tauri::command]
+async fn probar_optimizacion(app: AppHandle) -> Respuesta<Vec<PruebaApp>> {
+    con(app, |s, a| s.probar_optimizacion(&mut avisar(a))).await
+}
+
 /// Solo en simulación: hace lo que la persona haría en el celular.
 #[tauri::command]
 fn tocar(estado: State<App>) -> Respuesta<&'static str> {
@@ -318,7 +323,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             iniciar, instalar_herramientas, detectar, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
-            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, tocar, abrir_enlace
+            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, probar_optimizacion, tocar, abrir_enlace
         ])
         .run(tauri::generate_context!());
     if let Err(e) = r {

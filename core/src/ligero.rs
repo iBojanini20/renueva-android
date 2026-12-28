@@ -72,14 +72,22 @@ pub fn app(paquete: &str) -> Option<&'static App> {
 /// Partes del sistema que más se notan en el arranque y el uso diario. «Optimizar» recompila solo
 /// estas, para que tarde poco y mejore justo lo que la persona siente. Se busca por fragmento del
 /// nombre porque cambia según el fabricante; nunca desactiva nada, solo recompila.
-pub const NUCLEO: &[&str] = &[
-    "systemui", "launcher", "settings", "dialer", "incallui", "contacts",
-    "mms", "messaging", "inputmethod", "honeyboard", "camera", "gallery", "webview",
+pub const NUCLEO: &[(&str, &str)] = &[
+    ("systemui", "Interfaz del sistema"), ("launcher", "Pantalla de inicio"),
+    ("settings", "Ajustes"), ("dialer", "Teléfono"), ("incallui", "Teléfono"),
+    ("contacts", "Contactos"), ("mms", "Mensajes"), ("messaging", "Mensajes"),
+    ("inputmethod", "Teclado"), ("honeyboard", "Teclado"), ("camera", "Cámara"),
+    ("gallery", "Galería"), ("webview", "Navegador integrado"),
 ];
 
 /// ¿Vale la pena optimizar este paquete por su efecto en el rendimiento?
 pub fn es_nucleo(paquete: &str) -> bool {
-    NUCLEO.iter().any(|k| paquete.contains(k))
+    NUCLEO.iter().any(|(k, _)| paquete.contains(k))
+}
+
+/// Nombre entendible del componente del sistema al que pertenece el paquete.
+pub fn rol(paquete: &str) -> Option<&'static str> {
+    NUCLEO.iter().find(|(k, _)| paquete.contains(k)).map(|(_, n)| *n)
 }
 
 pub const ANIMACIONES: [&str; 3] = ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"];

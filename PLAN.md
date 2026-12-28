@@ -53,6 +53,7 @@ El 27 de diciembre de 2026, 155 de las 812 fichas de LineageOS permitían la ins
 
 ## Diario
 
+- **2026-12-28:** botón «Hacer prueba de velocidad» tras optimizar: mide el arranque de las apps del núcleo y confirma el modo rápido.
 - **2026-12-28:** «Optimizar» ahora se enfoca en el núcleo del sistema (`ligero::NUCLEO`): mucho más rápido.
 - **2026-12-28:** medido en el A20: «Optimizar» baja el arranque ~21 % (ver `docs/mediciones.md`). Pantalla de terminal en las operaciones largas.
 - **2026-12-27:** idea, alcance y versión 0.1 con motor, interfaz, simulador y pruebas.

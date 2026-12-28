@@ -392,8 +392,29 @@ function resultado(r, deshecho) {
     r.hechas.length ? aviso('', deshecho ? 'Se restauró:' : 'Listo:', h('ul', {}, r.hechas.map((x) => h('li', {}, x)))) : null,
     r.fallidas.length ? aviso('ojo', 'El celular no lo permitió:', h('ul', {}, r.fallidas.map((x) => h('li', {}, x)))) : null,
     deshecho ? null : h('p', {}, 'Reinícialo una vez para que se note. Si echas algo de menos, vuelve aquí y deshaz los cambios; hazlo desde este mismo computador.'),
-    h('div', { class: 'fila' }, boton('Volver a la lista', aligerado, 'principal')));
+    h('div', { class: 'fila' }, boton('Volver a la lista', aligerado, 'principal'), deshecho ? null : boton('Hacer prueba de velocidad', prueba)));
   celular(deshecho ? ['', '  Como antes.'] : ['', '  Más ligero.', '', '  Reiníciame', '  una vez.']);
+}
+
+/** Prueba que confirma que el celular quedó optimizado. */
+function prueba() {
+  const v = mostrar(APARTE, h('h1', {}, 'Probando el celular'), h('p', { class: 'suave' }, 'Abro tus apps principales para medir qué tan rápido arrancan.'));
+  trabajando('probando');
+  hacer(async () => {
+    const r = await invoke('probar_optimizacion');
+    if (v !== vista) return;
+    const opt = r.filter((x) => x.optimizada).length;
+    const todo = opt === r.length;
+    mostrar(APARTE,
+      h('h1', {}, todo ? 'Comprobado: tu celular está optimizado' : 'Comprobación de la optimización'),
+      h('p', {}, `${opt} de ${r.length} apps principales están en modo rápido.`),
+      h('ul', { class: 'lista' }, r.map((x) => h('li', {}, h('div', {},
+        h('span', { class: `marca ${x.optimizada ? 'bien' : 'confirmar'}`, 'aria-label': x.optimizada ? 'Optimizada' : 'Sin optimizar' }, x.optimizada ? '✓' : '·'),
+        h('span', {}, h('strong', {}, x.nombre), h('span', { class: 'suave' }, x.ms != null ? `abre en ${x.ms} ms` : 'no se pudo medir')))))),
+      h('p', { class: 'suave' }, 'Menos milisegundos = abre más rápido.'),
+      h('div', { class: 'fila' }, boton('Volver', aligerado, 'principal')));
+    celular(['', '  Prueba', '  terminada.']);
+  });
 }
 
 // --- 3. Revisión ----------------------------------------------------------------------

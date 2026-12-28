@@ -62,3 +62,17 @@ fn solo_se_acepta_la_lista_segura() {
     }
     assert!(sim.ver().activas.contains("com.facebook.system"), "no se aplica nada a medias");
 }
+
+#[test]
+fn la_prueba_confirma_la_optimizacion() {
+    let sim = Simulador::nuevo(Escenario::Samsung, Duration::ZERO);
+    let dir = tempfile::tempdir().unwrap();
+    let s = abrir(&sim, dir.path());
+    sim.tocar();
+    s.detectar().unwrap();
+    s.aligerar(&[], false, false, true, &mut |_, _, _| {}).unwrap();
+    let r = s.probar_optimizacion(&mut |_, _, _| {}).unwrap();
+    assert!(!r.is_empty(), "hay apps del núcleo para probar");
+    assert!(r.iter().all(|a| a.optimizada), "tras optimizar, el núcleo está en modo rápido");
+    assert!(r.iter().all(|a| a.ms.unwrap() <= 300), "optimizadas abren rápido en la simulación");
+}

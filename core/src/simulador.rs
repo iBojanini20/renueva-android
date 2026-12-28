@@ -250,6 +250,17 @@ impl Herramientas for Simulador {
                 c.ajustes.remove(*k);
                 bien("Deleted 1 rows")
             }
+            (Programa::Adb, ["shell", "dumpsys", "package", p]) => {
+                let estado = if c.optimizadas.contains(*p) { "speed" } else { "verify" };
+                bien(&format!("Dexopt state:\n  [{p}]\n    arm64: [status={estado}] [reason=cmdline]\n"))
+            }
+            (Programa::Adb, ["shell", "cmd", "package", "resolve-activity", "--brief", p]) => bien(&format!("{p}\n{p}/.Main\n")),
+            (Programa::Adb, ["shell", "am", "force-stop", _]) => bien(""),
+            (Programa::Adb, ["shell", "am", "start", "-W", "-S", "-n", comp]) => {
+                let pkg = comp.split('/').next().unwrap_or("");
+                let ms = if c.optimizadas.contains(pkg) { 300 } else { 460 };
+                bien(&format!("Status: ok\nTotalTime: {ms}\n"))
+            }
             (Programa::Adb, ["shell", "ls", ..]) => bien(""),
             (Programa::Adb, ["pull", ..]) => {
                 drop(c);
