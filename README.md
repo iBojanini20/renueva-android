@@ -39,7 +39,7 @@ La [guía para colaborar](CONTRIBUTING.md) explica por dónde empezar.
 
 ## Usarla y desarrollarla
 
-Todavía no hay un ejecutable para descargar: hay que compilarla. Necesita Rust y las Build Tools de C++ de Microsoft. El recorrido automático usa además Node.
+Descarga **Renueva.exe** desde la [página de versiones](https://github.com/iBojanini20/renueva-android/releases) y ábrelo; necesita Windows 10 u 11 (con WebView2, que ya viene incluido). Para compilarla tú mismo hacen falta Rust y las Build Tools de C++ de Microsoft; el recorrido automático usa además Node.
 
 ```powershell
 cargo run -p renueva
