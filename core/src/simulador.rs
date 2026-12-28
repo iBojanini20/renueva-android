@@ -182,6 +182,13 @@ impl Simulador {
 }
 
 impl Herramientas for Simulador {
+    fn aparatos_usb(&self) -> Result<String> {
+        Ok(match self.ver().modo {
+            Modo::Fastboot => "OK\tAndroid Bootloader Interface\n".into(),
+            _ => "OK\tSAMSUNG Android ADB Interface\n".into(),
+        })
+    }
+
     fn ejecutar(&self, programa: Programa, args: &[&str], _: Option<Duration>, linea: &mut dyn FnMut(&str)) -> Result<Salida> {
         let bien = |t: &str| Ok(Salida { ok: true, texto: t.into() });
         let mal = |t: &str| Ok(Salida { ok: false, texto: t.into() });

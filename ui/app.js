@@ -194,7 +194,7 @@ function conectar(mensaje) {
       'En el celular abre Ajustes → Acerca del teléfono y toca siete veces «Número de compilación».',
       'Vuelve a Ajustes, entra en Opciones de desarrollador y activa «Depuración USB».',
       'Conéctalo al computador con un cable que transmita datos.'),
-    h('div', { class: 'fila' }, boton('Buscar celular', () => hacer(buscar), 'principal'), enlace('No lo reconoce: buscar controladores', 'controladores')),
+    h('div', { class: 'fila' }, boton('Buscar celular', () => hacer(buscar), 'principal'), boton('No lo reconoce', controladores)),
     res);
   celular(['Opciones de', 'desarrollador', '', 'Depuración USB', '>ACTIVADA'], 'Así debe quedar la opción.');
 
@@ -224,6 +224,46 @@ function conectar(mensaje) {
     res.style.gap = '16px';
     celular(['', '  Conectado', '', `  ${x.modelo}`]);
   }
+}
+
+// --- Ayuda con los controladores USB -------------------------------------------------
+
+function controladores() {
+  const estado = h('div', {}, aviso('', 'Comprobando la conexión…'));
+  mostrar(APARTE,
+    h('h1', {}, 'Si Windows no reconoce tu celular'),
+    estado,
+    h('h2', {}, 'Con el celular encendido (modo normal)'),
+    pasos(
+      'Usa un cable que transmita datos: muchos cables solo cargan.',
+      'En el celular, activa «Depuración USB» en Opciones de desarrollador.',
+      'Si aún no aparece, instala los controladores de Google y, en el Administrador de dispositivos, actualiza el controlador del celular apuntando a esa carpeta.'),
+    h('div', { class: 'fila' },
+      enlace('Descargar los controladores de Google', 'controladores'),
+      boton('Abrir el Administrador de dispositivos', () => invoke('abrir_administrador').catch(fallo))),
+    h('h2', {}, 'En modo fastboot (desbloqueo e instalación)'),
+    h('p', {}, 'En fastboot, Windows necesita el controlador «Android Bootloader Interface». Si el celular no aparece, instálalo tú con Zadig.'),
+    aviso('ojo', 'Con Zadig, elige exactamente tu celular en fastboot y su controlador USB; cambiar el de otro dispositivo puede dejarlo sin funcionar.'),
+    h('div', { class: 'fila' }, enlace('Abrir Zadig (controlador de fastboot)', 'zadig')),
+    h('div', { class: 'fila' }, boton('Comprobar de nuevo', controladores, 'principal'), boton('Volver', () => conectar())));
+  celular(['', '  Conecta tu', '  celular por USB.'], '');
+  hacer(async () => {
+    let d;
+    try { d = await invoke('diagnostico_usb'); } catch (e) {
+      estado.replaceChildren(aviso('ojo', 'No se pudo comprobar la conexión ahora mismo.'));
+      throw e;
+    }
+    const m = {
+      reconocido: ['', '✓ Tu celular está conectado y reconocido. Vuelve y búscalo.'],
+      no_autorizado: ['ojo', 'Está conectado, pero falta aceptar «¿Permitir depuración USB?» en la pantalla del celular.'],
+      sin_controlador: ['mal', d.en_fastboot
+        ? 'Windows ve tu celular en modo fastboot, pero sin el controlador adecuado: instálalo con Zadig (más abajo).'
+        : 'Windows ve tu celular, pero sin el controlador adecuado: instala los controladores de Google (arriba).'],
+      ninguno: ['ojo', 'No veo ningún celular. Revisa el cable, que esté desbloqueado y la depuración USB activada.'],
+    };
+    const [clase, texto] = m[d.situacion] || ['ojo', 'No se pudo interpretar el estado.'];
+    estado.replaceChildren(aviso(clase, texto));
+  });
 }
 
 /** Retoma un proceso que ya había descargado los archivos. */

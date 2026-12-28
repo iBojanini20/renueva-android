@@ -2,6 +2,7 @@
 
 use renueva_core::catalogo::{Compatibilidad, EntradaRecovery, Oficial};
 use renueva_core::dispositivo::Modo;
+use renueva_core::drivers::Diagnostico;
 use renueva_core::herramientas::{self, Reales};
 use renueva_core::ligero::{Analisis, Informe};
 use renueva_core::propio::Examen;
@@ -311,10 +312,22 @@ fn abrir_enlace(estado: State<App>, cual: &str) -> Respuesta<()> {
         "controladores" => "https://developer.android.com/studio/run/oem-usb",
         "motorola" => "https://motorola-global-portal.custhelp.com/app/standalone/bootloader/unlock-your-device-a",
         "xiaomi" => "https://en.miui.com/unlock/download_en.html",
+        "zadig" => "https://zadig.akeo.ie/",
         "guia" => guia.as_deref().ok_or("No hay una guía para este modelo.")?,
         _ => cual.strip_prefix("sistema-").and_then(|id| guias.get(id)).ok_or("Enlace desconocido.")?,
     };
     open::that(url).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn diagnostico_usb(app: AppHandle) -> Respuesta<Diagnostico> {
+    con(app, |s, _| s.diagnostico_usb()).await
+}
+
+/// Abre el Administrador de dispositivos de Windows; solo muestra, no cambia nada.
+#[tauri::command]
+fn abrir_administrador() -> Respuesta<()> {
+    open::that("devmgmt.msc").map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -323,7 +336,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             iniciar, instalar_herramientas, detectar, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
-            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, probar_optimizacion, tocar, abrir_enlace
+            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, probar_optimizacion, diagnostico_usb, abrir_administrador, tocar, abrir_enlace
         ])
         .run(tauri::generate_context!());
     if let Err(e) = r {

@@ -5,6 +5,7 @@
 
 use crate::catalogo::{self, Archivo, Compatibilidad, Desbloqueo, EntradaRecovery, Ficha, Fuente, Nivel, Version};
 use crate::dispositivo::{self as disp, Conexion, Dispositivo, Modo};
+use crate::drivers::{self, Diagnostico};
 use crate::error::{aviso, Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
 use crate::ligero::{self, Analisis, Informe, Registro};
@@ -275,6 +276,17 @@ impl Sesion {
                 Ok(Deteccion { situacion: Situacion::Listo, dispositivo: Some(d), reanudar: sigue })
             }
         }
+    }
+
+    /// Diagnóstico de la conexión USB: qué ven adb y fastboot, y qué ve Windows, para guiar los controladores.
+    pub fn diagnostico_usb(&self) -> Result<Diagnostico> {
+        let _t = self.turno()?;
+        let c = self.conexiones()?;
+        let adb_ok = c.iter().any(|x| matches!(x.modo, Modo::Android | Modo::Recovery | Modo::Sideload));
+        let fastboot_ok = c.iter().any(|x| x.modo == Modo::Fastboot);
+        let no_autorizado = c.iter().any(|x| x.modo == Modo::NoAutorizado);
+        let aparatos = drivers::leer_aparatos(&self.h.aparatos_usb()?);
+        Ok(drivers::diagnosticar(adb_ok, no_autorizado, fastboot_ok, aparatos))
     }
 
     fn leer(&self, serie: &str) -> Result<Dispositivo> {

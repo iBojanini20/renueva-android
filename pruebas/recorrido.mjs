@@ -39,6 +39,9 @@ let mal=0;try{
  await titulo('Desbloquear el celular');await escribir('BORRAR');await clic('Borrar y desbloquear');await titulo('Ahora confírmalo en el celular');await tocar();await clic('Ya lo confirmé, comprobar');
  await titulo('Instalar el sistema');await escribir('INSTALAR');await clic('Empezar instalación');await titulo('Sigue en el celular');await foto('18-aviso-firma');await dormir(700);await tocar();await hasta(`document.querySelector('#pantalla').textContent.includes('APPLY UPDATE')`);await tocar();
  await titulo('Tu celular tiene sistema nuevo');console.log('OK archivo propio');await clic('Volver al inicio');await titulo(inicio);
+ await ev(`(()=>{document.querySelector('select').value='normal'})()`);await clic('Empezar simulación');await titulo('Conecta tu celular');
+ await clic('No lo reconoce');await titulo('Si Windows no reconoce tu celular');await foto('22-controladores');await hasta(`!!document.querySelector('#paso .aviso')`);console.log('controladores:',(await ev(`document.querySelector('#paso .aviso').textContent`)).replace(/\n+/g,' ').slice(0,90));
+ await clic('Comprobar de nuevo');await titulo('Si Windows no reconoce tu celular');await clic('Volver');await titulo('Conecta tu celular');await clic('Volver al inicio');await titulo(inicio);
  await empezar('samsung');await clic('Aligerar este celular');await titulo('Aligerar tu celular');await foto('15-aligerar');
  await ev(`[...document.querySelectorAll('.lista label')].find(l=>l.innerText.startsWith('Bixby')).click()`);await clic('Aligerar');
  await titulo('Tu celular quedó más ligero');await foto('16-aligerado');console.log('aligerar:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | '));
