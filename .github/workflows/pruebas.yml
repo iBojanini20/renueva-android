@@ -1,0 +1,29 @@
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probar el motor
+        run: cargo test --locked -p renueva-core
+      - name: Compilar la app
+        run: cargo build --locked -p renueva --features custom-protocol
+      - name: Recorrer la app en simulación
+        shell: pwsh
+        run: node pruebas/recorrido.mjs target/debug/renueva.exe "$env:RUNNER_TEMP/fotos" 9341
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: ${{ runner.temp }}/fotos/*.png
+          if-no-files-found: ignore

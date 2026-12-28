@@ -1,0 +1,49 @@
+name: Probé un celular
+description: Cuenta cómo le fue a Renueva con tu modelo, haya funcionado o no.
+title: "[Modelo] "
+labels: ["modelo probado"]
+body:
+  - type: markdown
+    attributes:
+      value: "**No publiques el IMEI, el número de serie, tu teléfono ni tus cuentas**, tampoco en las capturas."
+  - type: input
+    id: modelo
+    attributes:
+      label: Marca y modelo exacto
+      description: Está en Ajustes → Acerca del teléfono.
+      placeholder: Samsung Galaxy A20, SM-A205U
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Versión de Android
+      placeholder: Android 11
+    validations:
+      required: true
+  - type: dropdown
+    id: parte
+    attributes:
+      label: ¿Hasta dónde llegaste?
+      options:
+        - Solo detectar el celular
+        - Compatibilidad
+        - Aligerar
+        - Aligerar y deshacer
+        - Descarga del sistema
+        - Desbloqueo
+        - Instalación completa
+    validations:
+      required: true
+  - type: dropdown
+    id: resultado
+    attributes:
+      label: ¿Funcionó?
+      options: ["Sí", "En parte", "No"]
+    validations:
+      required: true
+  - type: textarea
+    id: detalle
+    attributes:
+      label: ¿Qué pasó?
+      description: Si usaste «Aligerar», di qué aplicaciones aparecieron y cuáles fallaron.

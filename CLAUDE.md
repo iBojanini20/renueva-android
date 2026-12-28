@@ -12,6 +12,7 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 
 - `core/`: el motor, sin interfaz. `sesion.rs` es el flujo y sus bloqueos; `catalogo.rs`, la
   compatibilidad; `dispositivo.rs`, la lectura de adb y fastboot; `simulador.rs`, el celular de mentira.
+  `ligero.rs` tiene la lista cerrada de aplicaciones que se pueden desactivar.
 - `app/`: órdenes de Tauri que conectan el motor con la interfaz.
 - `ui/`: HTML, CSS y JavaScript sin dependencias.
 - `pruebas/recorrido.mjs`: conduce la app real por todos los casos simulados y toma capturas.
@@ -26,6 +27,9 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 - No grabar particiones del cargador (`lk` y similares).
 - No añadir formas de saltarse bloqueos de cuenta de Google, de robo o de operador.
 - Cada caso nuevo que escriba en el celular necesita su prueba con el simulador.
+
+- Aligerar solo desactiva paquetes de `ligero::APPS`, nunca los borra, y anota cada cambio antes de
+  hacerlo. No añadir un paquete sin saber qué función tiene y qué depende de él.
 
 ## Comprobar
 

@@ -3,6 +3,11 @@
 App de Windows que guía paso a paso para instalar LineageOS en celulares Android viejos.
 Está hecha con Rust y Tauri, y toda la interfaz está en español.
 
+> **Experimental.** Por ahora solo se ha probado con el simulador, no con celulares reales.
+> Instalar un sistema borra el celular y puede dejarlo inservible. Úsala bajo tu responsabilidad.
+
+![Pantalla de inicio de Renueva](docs/inicio.png)
+
 ## Qué hace
 
 1. **Conectar:** detecta el celular y su modelo por USB.
@@ -12,13 +17,19 @@ Está hecha con Rust y Tauri, y toda la interfaz está en español.
 5. **Desbloqueo:** lo hace la app o guía con la herramienta oficial del fabricante.
 6. **Instalación:** escribe el modo de recuperación y envía el sistema.
 
+También puede **aligerar** un celular sin cambiarle el sistema, sirva o no para LineageOS: desactiva
+aplicaciones de relleno, agiliza animaciones y vacía archivos temporales, con opción de deshacer.
+
 Incluye una simulación para recorrer todo sin conectar un celular.
 
-> El proceso borra el celular y puede dejarlo inservible. Todavía no se ha probado con un equipo real.
+## Ayuda a probarla
+
+Cada modelo se comporta distinto y hacen falta pruebas. Si la usas, cuenta cómo te fue en **Issues**.
+La [guía para colaborar](CONTRIBUTING.md) explica por dónde empezar.
 
 ## Usarla y desarrollarla
 
-Necesita Rust y las Build Tools de C++ de Microsoft. El recorrido automático usa además Node.
+Todavía no hay un ejecutable para descargar: hay que compilarla. Necesita Rust y las Build Tools de C++ de Microsoft. El recorrido automático usa además Node.
 
 ```powershell
 cargo run -p renueva
@@ -27,11 +38,19 @@ cargo build --release -p renueva --features custom-protocol
 node pruebas/recorrido.mjs target/debug/renueva.exe target/fotos 9341
 ```
 
-El ejecutable queda en `target/release/renueva.exe`. `Renueva.exe`, en la raíz, es una copia lista para abrir que no entra en Git.
+El ejecutable queda en `target/release/renueva.exe`.
 Si el enlazador falla con `LNK1104`, la ruta de la carpeta es demasiado larga: define `CARGO_TARGET_DIR` con una más corta.
 
 ## Datos de terceros
 
-Las fichas de modelos vienen de la [wiki de LineageOS](https://wiki.lineageos.org), incluida la copia
-de ejemplo `core/src/sargo.yml`. Antes de publicar la app hay que revisar su licencia.
-Renueva no está afiliada a LineageOS ni a Google.
+Las fichas de modelos vienen de la [wiki de LineageOS](https://wiki.lineageos.org), publicada con licencia
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). `core/src/sargo.yml` es una copia sin cambios
+de una de ellas y conserva esa licencia. `adb` y `fastboot` son de Google: la app los descarga de su
+servidor cuando la persona acepta su licencia.
+
+Renueva es un proyecto independiente, sin relación con LineageOS, Google ni los fabricantes.
+Las marcas pertenecen a sus dueños.
+
+## Licencia
+
+[GPL-3.0](LICENSE), salvo lo indicado arriba. Se ofrece sin ninguna garantía.

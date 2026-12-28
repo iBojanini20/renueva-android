@@ -1,0 +1,26 @@
+name: Algo falló
+description: Un error de Renueva o una instrucción que no se entiende.
+title: "[Error] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**No publiques el IMEI, el número de serie, tu teléfono ni tus cuentas**, tampoco en las capturas."
+  - type: textarea
+    id: pasos
+    attributes:
+      label: ¿Qué hiciste y qué pasó?
+      description: Copia el mensaje de error tal como aparece.
+    validations:
+      required: true
+  - type: input
+    id: modelo
+    attributes:
+      label: Marca y modelo del celular
+      description: Escribe «simulación» si no usaste uno real.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versión de Windows
