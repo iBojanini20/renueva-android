@@ -162,6 +162,11 @@ function inicio() {
       await invoke('iniciar', { simulacion: null });
       buscarModelo(inicio);
     }))),
+    h('h2', {}, '¿Solo quieres saber cómo está?'),
+    h('p', { class: 'suave' }, 'Mira la batería, el espacio, la seguridad y si hay aplicaciones con permisos peligrosos. Sirve para cualquier Android, y no borra ni cambia nada.'),
+    h('div', { class: 'fila' }, boton('Revisar mi celular', () => hacer(async () => {
+      if (await invoke('iniciar', { simulacion: null })) conectar('Cuando aparezca tu celular, elige «Revisar cómo está».'); else herramientas();
+    }))),
     h('h2', {}, '¿Quieres practicar primero?'),
     h('p', { class: 'suave' }, 'La simulación recorre los mismos pasos con un celular de mentira. No hace falta conectar nada.'),
     h('div', { class: 'fila' }, sel, boton('Empezar simulación', () => hacer(async () => {
@@ -226,7 +231,7 @@ function conectar(mensaje) {
       h('dt', {}, 'Código'), h('dd', {}, x.codigo),
       h('dt', {}, 'Android'), h('dd', {}, x.android || 'no lo informa'),
       h('dt', {}, 'Batería'), h('dd', {}, x.bateria === null ? 'no la informa' : `${x.bateria} %`))),
-    h('div', { class: 'fila' }, boton('Buscarle un sistema nuevo', compatibilidad, 'principal'), boton('Solo aligerarlo', aligerado)));
+    h('div', { class: 'fila' }, boton('Buscarle un sistema nuevo', compatibilidad, 'principal'), boton('Solo aligerarlo', aligerado), boton('Revisar cómo está', salud)));
     res.style.display = 'grid';
     res.style.gap = '16px';
     celular(['', '  Conectado', '', `  ${x.modelo}`]);
@@ -578,6 +583,74 @@ function prueba() {
       h('p', { class: 'suave' }, 'Menos milisegundos = abre más rápido.'),
       h('div', { class: 'fila' }, boton('Volver', aligerado, 'principal')));
     celular(['', '  Prueba', '  terminada.']);
+  });
+}
+
+// --- Revisar cómo está: semáforo y permisos peligrosos --------------------------------
+
+const LUCES = {
+  rojo: ['mal', '!', 'Urgente'], amarillo: ['confirmar', '!', 'Atención'], verde: ['bien', '✓', 'Bien'], sin_datos: ['nada', '–', 'Sin datos'],
+};
+const PODERES = {
+  accesibilidad: 'Puede leer toda la pantalla y tocar botones por ti.',
+  administrador: 'Administra el celular: puede bloquearlo y dificultar que la quites.',
+  avisos: 'Puede leer tus notificaciones, incluidos los códigos del banco.',
+  mensajes: 'Lee y envía tus mensajes de texto.',
+  superpuesta: 'Puede mostrarse encima de otras aplicaciones.',
+  instalar: 'Puede instalar otras aplicaciones.',
+};
+
+function salud() {
+  const v = mostrar(APARTE, h('h1', {}, 'Revisando tu celular'), h('p', { class: 'suave' }, 'Solo se leen datos. No se borra ni se cambia nada, y nada sale de este computador.'));
+  trabajando('revisando');
+  hacer(async () => {
+    let r;
+    try { r = await invoke('revisar_salud'); } catch (e) {
+      if (v === vista) zona.append(h('div', { class: 'fila' }, boton('Volver a revisar', salud, 'principal')));
+      throw e;
+    }
+    if (v !== vista) return;
+    const luz = (l) => { const [clase, signo, texto] = LUCES[l]; return h('span', { class: `marca ${clase}`, role: 'img', 'aria-label': texto }, signo); };
+    const dicho = h('div', { role: 'status' });
+    const abrir = (texto, pantalla, paquete = null) => boton(texto, () => hacer(async () => {
+      await invoke('abrir_ajuste', { pantalla, paquete });
+      dicho.replaceChildren(aviso('', 'Mira la pantalla de tu celular: desbloquéalo si hace falta. Cuando termines, vuelve a revisar.'));
+      dicho.scrollIntoView({ block: 'nearest' });
+    }));
+    const deMedida = { play_protect: ['Abrir Play Protect en el celular', 'play_protect'], parches: ['Buscar actualizaciones en el celular', 'actualizar'] };
+    const filaMedida = (m) => h('li', {}, h('div', {}, luz(m.luz), h('div', {},
+      h('strong', {}, m.titulo), h('span', {}, m.valor), m.consejo ? h('small', {}, m.consejo) : null,
+      deMedida[m.id] && m.luz !== 'verde' ? h('div', { class: 'fila acciones' }, abrir(...deMedida[m.id])) : null)));
+    const filaApp = (a) => h('li', {}, h('div', {}, luz(a.luz), h('div', {},
+      h('strong', {}, a.nombre), h('small', {}, a.paquete),
+      h('ul', { class: 'puntos' },
+        h('li', {}, a.tienda ? `Vino de ${a.tienda}.` : 'No vino de una tienda conocida.'),
+        a.sin_icono ? h('li', {}, 'No aparece en el menú de aplicaciones.') : null,
+        a.poderes.map((p) => h('li', {}, PODERES[p]))),
+      h('div', { class: 'fila acciones' },
+        abrir('Verla en el celular', 'app', a.paquete),
+        a.poderes.includes('accesibilidad') ? abrir('Abrir su permiso de pantalla', 'accesibilidad') : null,
+        a.poderes.includes('avisos') ? abrir('Abrir su permiso de notificaciones', 'avisos') : null))));
+    const dudosas = r.apps.filter((a) => a.luz === 'rojo' || a.luz === 'amarillo');
+    const otras = r.apps.filter((a) => a.luz === 'verde');
+    const orden = ['rojo', 'amarillo', 'sin_datos', 'verde'];
+    const medidas = [...r.medidas].sort((a, b) => orden.indexOf(a.luz) - orden.indexOf(b.luz));
+    mostrar(APARTE,
+      h('h1', {}, r.titulo),
+      h('div', { class: `semaforo ${r.luz}`, role: 'img', 'aria-label': `Semáforo: ${LUCES[r.luz][2]}` }, h('i'), h('i'), h('i')),
+      dudosas.length ? h('h2', {}, 'Aplicaciones para revisar') : null,
+      dudosas.length ? h('p', {}, 'Renueva no puede saber si una aplicación es mala: te muestra lo que puede hacer. Si la reconoces y la usas para eso, está bien. Si no sabes de dónde salió, quítala.') : null,
+      dudosas.length ? h('ul', { class: 'lista' }, dudosas.map(filaApp)) : null,
+      dudosas.length ? aviso('ojo', h('strong', {}, '¿Crees que alguien te vigila? '), 'Quitar la aplicación puede avisarle a esa persona. Si temes por tu seguridad, busca ayuda primero y hazlo desde otro teléfono.') : null,
+      dudosas.length ? h('p', { class: 'suave' }, 'Si una aplicación manejaba la pantalla y no la reconoces, cambia la clave del banco desde otro equipo y llama al banco.') : null,
+      r.sin_comprobar.length ? aviso('ojo', 'Este celular no dejó comprobar:', h('ul', {}, r.sin_comprobar.map((x) => h('li', {}, x)))) : null,
+      dicho,
+      h('h2', {}, 'Cómo está'),
+      h('ul', { class: 'lista' }, medidas.map(filaMedida)),
+      dudosas.length ? null : h('p', {}, 'No se encontraron aplicaciones con permisos sospechosos. Eso no garantiza que no haya ninguna mala.'),
+      otras.length ? h('details', {}, h('summary', {}, `Otras aplicaciones con algún permiso o instaladas por fuera (${otras.length})`), h('ul', { class: 'lista' }, otras.map(filaApp))) : null,
+      h('div', { class: 'fila' }, boton('Volver a revisar', salud, 'principal'), boton('Aligerar este celular', aligerado)));
+    celular(['', '  Revisado', '', '  Nada ha', '  cambiado.']);
   });
 }
 
