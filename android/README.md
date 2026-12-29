@@ -40,6 +40,7 @@ android/
       Ejecutor.kt      Ejecuta comandos vía Shizuku o root.
       ShizukuEstado.kt Saber si Shizuku está instalado/activo/con permiso; pedir permiso.
       Registro.kt      Guarda en JSON lo cambiado, antes de cada cambio (para deshacer).
+      Informe.kt       Informes de funcionamiento, solo con permiso de la persona.
       Aligerar.kt      El motor: desactivar, restaurar, animaciones, cachés, optimizar núcleo.
     ui/                Pantalla en Jetpack Compose, en español sencillo.
     MainActivity.kt    Escucha a Shizuku y muestra la pantalla.
@@ -49,13 +50,11 @@ android/
 ## Cadena de herramientas (por qué JDK 11 / AGP 7.4)
 
 El proyecto está fijado a **AGP 7.4.2, Gradle 7.6.4, Kotlin 1.9.24** y compila con **JDK 11**.
-Esto es a propósito: en el equipo donde se desarrolla, el sistema **bloquea los sockets AF_UNIX**.
-Desde JDK 17, el selector de red de la JVM (NIO) crea su «self-pipe» con un socket AF_UNIX, así que
-cualquier JDK 17 falla al arrancar con *«Unable to establish loopback connection»* — y con ello
-AGP 8 y Android Studio moderno (que trae su propia JDK 17). **JDK 11** usa el selector antiguo por
-TCP de loopback, que sí funciona, por eso toda la cadena se eligió compatible con JDK 11.
+En el equipo donde se desarrolla, JDK 17 falló al arrancar Gradle con *«Unable to establish loopback
+connection»*: no puede crear su socket AF_UNIX en la carpeta temporal de siempre. No es un bloqueo general:
+con `-Djdk.net.unixdomain.tmpdir` en una carpeta fuera de `AppData` sí funciona. No se ha probado Gradle así.
 
-Si trabajas en un equipo **sin** ese bloqueo, puedes subir a JDK 17 + AGP 8 sin tocar el código
+Si quieres, puedes subir a JDK 17 + AGP 8 sin tocar el código
 (solo las versiones en `gradle/libs.versions.toml`, `gradle/wrapper/gradle-wrapper.properties` y
 `jvmTarget`).
 
@@ -87,7 +86,7 @@ Hace falta el **Android SDK** (API 34, build-tools 34.0.0, platform-tools) y un 
 - El `gradle-wrapper.jar` ya está incluido, así que `./gradlew assembleDebug` funciona directamente.
 
 > **Estado:** compila y las pruebas pasan sobre JDK 11 / AGP 7.4.2 / Gradle 7.6.4
-> (`assembleDebug` + `testDebugUnitTest`, 5 pruebas en verde).
+> (`assembleRelease` + `testDebugUnitTest`, 15 pruebas en verde). La versión 0.2 aún no se ha probado en un celular.
 
 ## Cómo se usa en el celular
 
@@ -99,6 +98,15 @@ Hace falta el **Android SDK** (API 34, build-tools 34.0.0, platform-tools) y un 
    (Si tu celular tiene root, puedes activar «Usar root» y saltarte Shizuku.)
 3. Marca las aplicaciones de relleno que quieras desactivar, o usa las mejoras rápidas. Todo queda
    anotado y se puede deshacer desde el botón **«Deshacer los cambios»**.
+
+## Repartir la app e informes
+
+- **APK firmado:** en `local.properties`, `firma=` apunta a un `.properties` con `storeFile`, `storePassword`,
+  `keyAlias` y `keyPassword`. Luego `./gradlew assembleRelease`. La firma nunca va en el repositorio; si se
+  pierde, no se podrán publicar actualizaciones que se instalen encima.
+- **Informes:** la app puede contar si funciona en cada celular, solo si la persona acepta. Cómo recibirlos:
+  [informes/README.md](informes/README.md). Qué se envía: [informes/PRIVACIDAD.md](informes/PRIVACIDAD.md).
+- El registro para deshacer se pierde al desinstalar: primero «Deshacer los cambios».
 
 ## Licencia
 

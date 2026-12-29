@@ -1,5 +1,6 @@
 package com.renueva.aligerar.ui
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,16 +29,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.renueva.aligerar.core.Disponibilidad
-import com.renueva.aligerar.core.Espacio
 import com.renueva.aligerar.core.Grupo
+import java.text.DateFormat
+import java.util.Date
 
 private fun gigas(bytes: Long?): String =
     if (bytes == null) "—" else String.format("%.1f GB", bytes / 1_000_000_000.0)
@@ -63,8 +70,14 @@ fun PantallaAligerar(vm: AligerarViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
             )
 
+            estado.mensaje?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+            // Se pregunta antes de enviar nada, y solo si hay a dónde enviarlo.
+            if (estado.envioDisponible && estado.aceptaInformes == null) TarjetaPregunta(vm)
+
             if (!estado.listo) {
                 TarjetaActivar(estado, vm)
+                TarjetaInformes(estado, vm)
                 return@Column
             }
 
@@ -79,12 +92,72 @@ fun PantallaAligerar(vm: AligerarViewModel) {
             }
 
             TarjetaAcciones(estado, vm)
-            TarjetaApps(estado, vm)
-
             if (estado.terminal.isNotEmpty() || estado.trabajando) {
                 TarjetaTerminal(estado)
             }
-            estado.mensaje?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            TarjetaApps(estado, vm)
+            TarjetaInformes(estado, vm)
+        }
+    }
+}
+
+private const val QUE_SE_ENVIA =
+    "Se envía: marca y modelo, versión de Android y de la app, memoria y espacio libre, qué acciones " +
+        "salieron bien o mal, el último error y cuáles aplicaciones de la lista desactivaste. No se envía " +
+        "tu nombre, número, cuentas, número de serie, ubicación ni tus otras aplicaciones."
+
+@Composable
+private fun TarjetaPregunta(vm: AligerarViewModel) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("¿Nos ayudas a saber si funciona?", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "La app puede enviar un informe a los responsables de Renueva, que lo guardan en una hoja de " +
+                    "Google. $QUE_SE_ENVIA Si dices que no, la app funciona igual.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.responderInformes(false) }) { Text("No enviar") }
+                OutlinedButton(onClick = { vm.responderInformes(true) }) { Text("Sí, enviar") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaInformes(estado: EstadoUi, vm: AligerarViewModel) {
+    val contexto = LocalContext.current
+    var detalle by remember { mutableStateOf<String?>(null) }
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Informes de funcionamiento", style = MaterialTheme.typography.titleMedium)
+            if (estado.envioDisponible) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = estado.aceptaInformes == true, onCheckedChange = { vm.responderInformes(it) })
+                    Spacer(Modifier.padding(6.dp))
+                    Text("Enviar informes a Renueva")
+                }
+                if (estado.ultimoEnvio > 0) {
+                    Text(
+                        "Último envío: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(estado.ultimoEnvio)),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            } else {
+                Text("Esta versión no envía nada sola. Puedes compartir el informe tú.", style = MaterialTheme.typography.bodySmall)
+            }
+            Text(QUE_SE_ENVIA, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { detalle = if (detalle == null) vm.textoInforme() else null }) {
+                Text(if (detalle == null) "Ver el informe" else "Ocultar el informe")
+            }
+            detalle?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+            TextButton(onClick = {
+                val envio = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vm.textoInforme())
+                contexto.startActivity(Intent.createChooser(envio, "Compartir informe"))
+            }) { Text("Compartir el informe") }
+            if (estado.envioDisponible && estado.ultimoEnvio > 0) {
+                TextButton(onClick = { vm.borrarEnviado() }) { Text("Borrar lo que envié") }
+            }
         }
     }
 }
@@ -154,7 +227,7 @@ private fun TarjetaAcciones(estado: EstadoUi, vm: AligerarViewModel) {
             Text("Mejoras rápidas", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (estado.animacionesRapidas) {
-                    OutlinedButton(onClick = { vm.restaurarAnimaciones() }, enabled = !estado.trabajando) {
+                    OutlinedButton(onClick = { vm.animacionesNormales() }, enabled = !estado.trabajando) {
                         Text("Animaciones normales")
                     }
                 } else {
@@ -189,9 +262,9 @@ private fun TarjetaApps(estado: EstadoUi, vm: AligerarViewModel) {
                 return@Column
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { vm.marcarRecomendadas() }) { Text("Marcar las recomendadas") }
+                TextButton(onClick = { vm.marcarRecomendadas() }, enabled = !estado.trabajando) { Text("Marcar las recomendadas") }
             }
-            instaladas.forEach { FilaApp(it, vm) }
+            instaladas.forEach { FilaApp(it, vm, !estado.trabajando) }
 
             val marcadas = instaladas.count { it.seleccionada }
             Button(
@@ -204,16 +277,16 @@ private fun TarjetaApps(estado: EstadoUi, vm: AligerarViewModel) {
 }
 
 @Composable
-private fun FilaApp(a: AppUi, vm: AligerarViewModel) {
+private fun FilaApp(a: AppUi, vm: AligerarViewModel, libre: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         if (a.desactivada) {
             Column(Modifier.weight(1f)) {
                 Text(a.app.nombre, fontWeight = FontWeight.Medium)
                 Text("Desactivada", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            TextButton(onClick = { vm.restaurar(a.app.paquete) }) { Text("Reactivar") }
+            TextButton(onClick = { vm.restaurar(a.app.paquete) }, enabled = libre) { Text("Reactivar") }
         } else {
-            Checkbox(checked = a.seleccionada, onCheckedChange = { vm.alternarSeleccion(a.app.paquete) })
+            Checkbox(checked = a.seleccionada, enabled = libre, onCheckedChange = { vm.alternarSeleccion(a.app.paquete) })
             Column(Modifier.weight(1f)) {
                 Row {
                     Text(a.app.nombre, fontWeight = FontWeight.Medium)
@@ -230,6 +303,8 @@ private fun FilaApp(a: AppUi, vm: AligerarViewModel) {
 
 @Composable
 private fun TarjetaTerminal(estado: EstadoUi) {
+    val avance = rememberScrollState()
+    LaunchedEffect(estado.terminal.size, avance.maxValue) { avance.scrollTo(avance.maxValue) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,7 +319,7 @@ private fun TarjetaTerminal(estado: EstadoUi) {
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = 220.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(avance),
             ) {
                 estado.terminal.takeLast(200).forEach {
                     Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

@@ -5,8 +5,11 @@
     <!-- Permiso que declara Shizuku para pedirle permisos de nivel adb. -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
+    <!-- Solo para los informes de funcionamiento, si la persona los acepta. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"

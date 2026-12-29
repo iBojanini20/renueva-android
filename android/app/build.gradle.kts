@@ -1,8 +1,18 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// Nada de esto va en el repositorio: la dirección que recibe los informes y la firma.
+//   informes.url   dirección https del receptor (ver android/informes/)
+//   firma          ruta de un .properties con storeFile, storePassword, keyAlias y keyPassword
+val locales = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val firma = locales.getProperty("firma")?.let { ruta -> Properties().apply { file(ruta).inputStream().use { load(it) } } }
 
 android {
     namespace = "com.renueva.aligerar"
@@ -12,13 +22,23 @@ android {
         applicationId = "com.renueva.aligerar"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 2
+        versionName = "0.2"
+        buildConfigField("String", "INFORMES_URL", "\"${locales.getProperty("informes.url", "")}\"")
+    }
+
+    signingConfigs {
+        if (firma != null) create("publicar") {
+            storeFile = file(firma.getProperty("storeFile"))
+            storePassword = firma.getProperty("storePassword")
+            keyAlias = firma.getProperty("keyAlias")
+            keyPassword = firma.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("publicar")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

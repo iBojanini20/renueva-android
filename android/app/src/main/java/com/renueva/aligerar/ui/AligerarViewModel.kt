@@ -1,25 +1,34 @@
 package com.renueva.aligerar.ui
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.renueva.aligerar.BuildConfig
+import com.renueva.aligerar.core.APPS
 import com.renueva.aligerar.core.Aligerar
 import com.renueva.aligerar.core.App
-import com.renueva.aligerar.core.APPS
 import com.renueva.aligerar.core.Disponibilidad
 import com.renueva.aligerar.core.EjecutorRoot
 import com.renueva.aligerar.core.EjecutorShizuku
+import com.renueva.aligerar.core.Enviador
 import com.renueva.aligerar.core.Espacio
+import com.renueva.aligerar.core.EstadoInformes
 import com.renueva.aligerar.core.Grupo
+import com.renueva.aligerar.core.Informe
+import com.renueva.aligerar.core.InformesStore
 import com.renueva.aligerar.core.RegistroStore
+import com.renueva.aligerar.core.Resultado
 import com.renueva.aligerar.core.ShizukuEstado
+import com.renueva.aligerar.core.legible
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Una aplicación de la lista, con su estado en este celular, para la pantalla. */
 data class AppUi(
@@ -33,7 +42,6 @@ data class AppUi(
 data class EstadoUi(
     val disponibilidad: Disponibilidad = Disponibilidad.NO_ACTIVO,
     val usandoRoot: Boolean = false,
-    val hayRoot: Boolean = false,
     val apps: List<AppUi> = emptyList(),
     val animacionesRapidas: Boolean = false,
     val porDeshacer: Int = 0,
@@ -42,15 +50,27 @@ data class EstadoUi(
     val trabajando: Boolean = false,
     val terminal: List<String> = emptyList(),
     val mensaje: String? = null,
+    /** ¿Tiene esta versión un receptor configurado? Si no, solo se puede compartir a mano. */
+    val envioDisponible: Boolean = false,
+    /** `null`: todavía no se ha preguntado. */
+    val aceptaInformes: Boolean? = null,
+    val ultimoEnvio: Long = 0,
 ) {
     val listo: Boolean get() = disponibilidad == Disponibilidad.LISTO || usandoRoot
 }
 
 class AligerarViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val store = RegistroStore(app)
-    private val _estado = MutableStateFlow(EstadoUi())
+    private val store = RegistroStore(app.noBackupFilesDir)
+    private val informes = InformesStore(app.noBackupFilesDir)
+    private val enviador = Enviador(BuildConfig.INFORMES_URL)
+    private val turnoEnvio = Mutex()
+    private val _estado = MutableStateFlow(EstadoUi(envioDisponible = enviador.configurado))
     val estado: StateFlow<EstadoUi> = _estado.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) { mostrarInformes(informes.cargar()) }
+    }
 
     private fun motor(): Aligerar? {
         val ejecutor = when {
@@ -63,60 +83,49 @@ class AligerarViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Vuelve a mirar el estado del celular. Se llama al abrir y tras cada cambio. */
     fun refrescar() {
-        viewModelScope.launch {
-            val ctx = getApplication<Application>()
-            val disponibilidad = ShizukuEstado.disponibilidad(ctx)
-            val hayRoot = _estado.value.hayRoot
-            _estado.update { it.copy(disponibilidad = disponibilidad, hayRoot = hayRoot) }
-
-            val aligerar = motor() ?: run {
-                _estado.update { it.copy(apps = appsSinSistema()) }
-                return@launch
-            }
-            withContext(Dispatchers.IO) {
-                val instaladas = runCatching { aligerar.instaladas() }.getOrDefault(emptySet())
-                val desactivadas = runCatching { aligerar.desactivadasEnSistema() }.getOrDefault(emptySet())
-                val rapidas = runCatching { aligerar.animacionesRapidas() }.getOrDefault(false)
-                val registro = store.cargar()
-                val memoria = runCatching { aligerar.memoriaBytes() }.getOrNull()
-                val espacio = runCatching { aligerar.espacioData() }.getOrNull()
-
-                val apps = APPS.map { a ->
-                    AppUi(
-                        app = a,
-                        instalada = a.paquete in instaladas,
-                        desactivada = a.paquete in desactivadas,
-                        seleccionada = _estado.value.apps.firstOrNull { it.app.paquete == a.paquete }?.seleccionada ?: false,
-                    )
-                }
-                _estado.update {
-                    it.copy(
-                        apps = apps,
-                        animacionesRapidas = rapidas,
-                        porDeshacer = registro.cambios(),
-                        memoria = memoria,
-                        espacio = espacio,
-                    )
-                }
-            }
-        }
+        viewModelScope.launch(Dispatchers.IO) { leerEstado() }
     }
 
-    private fun appsSinSistema(): List<AppUi> =
-        APPS.map { AppUi(it, instalada = false, desactivada = false, seleccionada = false) }
-
-    fun comprobarRoot() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val hay = ShizukuEstado.hayRoot()
-            _estado.update { it.copy(hayRoot = hay) }
-        }
+    private fun leerEstado() {
+        _estado.update { it.copy(disponibilidad = ShizukuEstado.disponibilidad(getApplication())) }
+        val aligerar = motor() ?: return
+        runCatching {
+            val activas = aligerar.activas()
+            val desactivadas = aligerar.desactivadasEnSistema()
+            val rapidas = aligerar.animacionesRapidas()
+            val cambios = store.cargar().cambios()
+            val memoria = aligerar.memoriaBytes()
+            val espacio = aligerar.espacioData()
+            _estado.update { e ->
+                val marcadas = e.apps.filter { it.seleccionada }.map { it.app.paquete }.toSet()
+                e.copy(
+                    apps = APPS.map { a ->
+                        AppUi(
+                            app = a,
+                            instalada = a.paquete in activas || a.paquete in desactivadas,
+                            desactivada = a.paquete in desactivadas,
+                            seleccionada = a.paquete in marcadas && a.paquete in activas,
+                        )
+                    },
+                    animacionesRapidas = rapidas,
+                    porDeshacer = cambios,
+                    memoria = memoria,
+                    espacio = espacio,
+                )
+            }
+        }.onFailure { f -> _estado.update { it.copy(mensaje = f.message ?: "No se pudo leer el celular.") } }
     }
 
     fun pedirPermisoShizuku() = ShizukuEstado.pedirPermiso()
 
     fun usarRoot(usar: Boolean) {
-        _estado.update { it.copy(usandoRoot = usar) }
-        refrescar()
+        viewModelScope.launch(Dispatchers.IO) {
+            val hay = usar && ShizukuEstado.hayRoot()
+            _estado.update {
+                it.copy(usandoRoot = hay, mensaje = if (usar && !hay) "Este celular no tiene root, o no dio el permiso." else null)
+            }
+            leerEstado()
+        }
     }
 
     fun alternarSeleccion(paquete: String) {
@@ -143,44 +152,113 @@ class AligerarViewModel(app: Application) : AndroidViewModel(app) {
         _estado.update { it.copy(terminal = it.terminal + linea) }
     }
 
-    private fun trabajo(bloque: (Aligerar) -> Unit) {
+    /** Hace una acción a la vez y apunta si salió bien. `nombre` es el que aparece en el informe. */
+    private fun trabajo(nombre: String, bloque: (Aligerar) -> Resultado) {
+        if (_estado.value.trabajando) return
         val aligerar = motor() ?: run {
             _estado.update { it.copy(mensaje = "Primero hay que activar Shizuku o el root.") }
             return
         }
         _estado.update { it.copy(trabajando = true, terminal = emptyList(), mensaje = null) }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { bloque(aligerar) }
-                .onFailure { registrar("Error: ${it.message}") }
+            val r = runCatching { bloque(aligerar) }.getOrElse {
+                registrar("Error: ${it.message}")
+                Resultado(0, 1, it.message)
+            }
+            // Contar en el celular no envía nada; eso depende del permiso de la persona.
+            runCatching { informes.cambiar { it.con(nombre, r.mal == 0, r.error) } }
+            leerEstado()
             _estado.update { it.copy(trabajando = false) }
-            refrescar()
+            enviarInforme()
         }
     }
 
-    fun desactivarSeleccionadas() = trabajo { aligerar ->
-        val elegidas = _estado.value.apps.filter { it.seleccionada }
-        if (elegidas.isEmpty()) { registrar("No hay ninguna marcada."); return@trabajo }
-        for (a in elegidas) aligerar.desactivar(a.app.paquete) { registrar(it) }
-        registrar("Listo.")
+    fun desactivarSeleccionadas() {
+        val elegidas = _estado.value.apps.filter { it.seleccionada }.map { it.app.paquete }
+        if (elegidas.isNotEmpty()) trabajo("desactivar") { it.desactivar(elegidas, ::registrar) }
     }
 
-    fun restaurar(paquete: String) = trabajo { aligerar ->
-        aligerar.restaurar(paquete) { registrar(it) }
+    fun restaurar(paquete: String) = trabajo("reactivar") { it.restaurar(listOf(paquete), ::registrar) }
+
+    fun acelerarAnimaciones() = trabajo("animaciones") { it.acelerarAnimaciones(::registrar) }
+
+    fun animacionesNormales() = trabajo("animaciones_normales") { it.animacionesNormales(::registrar) }
+
+    fun vaciarCaches() = trabajo("caches") { it.vaciarCaches(::registrar) }
+
+    fun optimizar() = trabajo("optimizar") { it.optimizarNucleo(::registrar) }
+
+    fun deshacerTodo() = trabajo("deshacer") { it.deshacer(::registrar) }
+
+    // ---- Informes ----
+
+    private fun mostrarInformes(e: EstadoInformes) =
+        _estado.update { it.copy(aceptaInformes = e.acepta, ultimoEnvio = e.ultimoEnvio) }
+
+    private fun informe(e: EstadoInformes): Informe {
+        val ui = _estado.value
+        return Informe(
+            id = e.id,
+            app = BuildConfig.VERSION_NAME,
+            marca = Build.MANUFACTURER,
+            modelo = Build.MODEL,
+            android = Build.VERSION.RELEASE,
+            permiso = when {
+                ui.usandoRoot -> "root"
+                ui.disponibilidad == Disponibilidad.LISTO -> "shizuku"
+                else -> ui.disponibilidad.name.lowercase()
+            },
+            memoriaMb = ui.memoria?.div(1_000_000),
+            libreMb = ui.espacio?.libre?.div(1_000_000),
+            acciones = e.acciones,
+            desactivadas = runCatching { store.cargar().desactivadas.toList() }.getOrDefault(emptyList()),
+            ultimoError = e.ultimoError,
+        )
     }
 
-    fun acelerarAnimaciones() = trabajo { it.acelerarAnimaciones { l -> registrar(l) } }
+    /** El texto exacto que se enviaría o se comparte a mano. */
+    fun textoInforme(): String = informe(informes.cargar()).legible()
 
-    fun restaurarAnimaciones() = trabajo { it.restaurarAnimaciones { l -> registrar(l) } }
+    private suspend fun enviarInforme() = turnoEnvio.withLock {
+        val e = informes.cargar()
+        if (e.acepta != true) return@withLock
+        // Sin internet no pasa nada: el siguiente informe lleva las cuentas completas.
+        if (runCatching { enviador.enviar(informe(e)) }.getOrDefault(false)) {
+            mostrarInformes(informes.cambiar { it.copy(ultimoEnvio = System.currentTimeMillis()) })
+        }
+    }
 
-    fun vaciarCaches() = trabajo { it.vaciarCaches { l -> registrar(l) } }
+    /** Al abrir, como mucho una vez al día: permite saber que la app sigue en uso. */
+    fun informeDelDia() {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (System.currentTimeMillis() - informes.cargar().ultimoEnvio < 24 * 3600_000L) return@launch
+            leerEstado()
+            enviarInforme()
+        }
+    }
 
-    fun optimizar() = trabajo { it.optimizarNucleo { l -> registrar(l) } }
+    fun responderInformes(acepta: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mostrarInformes(informes.cambiar { it.copy(acepta = acepta) })
+            if (acepta) enviarInforme()
+        }
+    }
 
-    /** Deshace todo lo que la app cambió: reactiva paquetes y devuelve las animaciones. */
-    fun deshacerTodo() = trabajo { aligerar ->
-        val registro = store.cargar()
-        for (paquete in registro.desactivadas.toList()) aligerar.restaurar(paquete) { registrar(it) }
-        aligerar.restaurarAnimaciones { registrar(it) }
-        registrar("Todo como estaba.")
+    /** Borra del receptor lo que envió este celular y deja de enviar. */
+    fun borrarEnviado() {
+        viewModelScope.launch(Dispatchers.IO) {
+            turnoEnvio.withLock {
+                mostrarInformes(informes.cambiar { it.copy(acepta = false) })
+                val ok = runCatching { enviador.borrar(informes.cargar().id) }.getOrDefault(false)
+                if (ok) {
+                    informes.guardar(EstadoInformes(acepta = false))
+                    mostrarInformes(informes.cargar())
+                }
+                _estado.update {
+                    it.copy(mensaje = if (ok) "Se borró lo enviado y no se enviará nada más."
+                    else "Ya no se envía nada, pero no se pudo borrar lo anterior. Revisa el internet y vuelve a intentarlo.")
+                }
+            }
+        }
     }
 }
