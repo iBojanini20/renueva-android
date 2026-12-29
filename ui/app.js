@@ -485,13 +485,15 @@ function aligerado() {
     }
     if (v !== vista) return;
     const elegidas = new Set(a.apps.filter((x) => x.grupo === 'recomendada').map((x) => x.paquete));
+    const sinUso = new Set(); // apps tuyas sin usar: desmarcadas por defecto, tú eliges
+    let meses = 6;
     let animaciones = !a.animaciones_rapidas;
     let caches = true;
     let optimizar = true;
     const aplicar = boton('Aligerar', () => { trabajando('aligerando'); hacer(async () => {
-      resultado(await invoke('aligerar', { paquetes: [...elegidas], animaciones, caches, optimizar }), false);
+      resultado(await invoke('aligerar', { paquetes: [...elegidas], sinUso: [...sinUso], animaciones, caches, optimizar }), false);
     }); }, 'principal');
-    const actualizar = () => { aplicar.disabled = !elegidas.size && !animaciones && !caches && !optimizar; };
+    const actualizar = () => { aplicar.disabled = !elegidas.size && !sinUso.size && !animaciones && !caches && !optimizar; };
     const opcion = (titulo, detalle, marcada, cambiar) => {
       const c = h('input', { type: 'checkbox', checked: marcada, onchange: () => { cambiar(c.checked); actualizar(); } });
       return h('li', {}, h('label', {}, c, h('span', {}, h('strong', {}, titulo), h('span', { class: 'suave' }, detalle))));
@@ -499,6 +501,18 @@ function aligerado() {
     const grupo = (g) => a.apps.filter((x) => x.grupo === g).map((x) => opcion(x.nombre, x.detalle, elegidas.has(x.paquete), (si) => { if (si) elegidas.add(x.paquete); else elegidas.delete(x.paquete); }));
     const recomendadas = grupo('recomendada');
     const opcionales = grupo('opcional');
+    // «Apps que no usas»: tuyas (de terceros) sin abrir en 3 o 6 meses. Desmarcadas por defecto.
+    const umbral = () => (meses === 3 ? 90 : 180);
+    const cabe = (x) => x.dias === null || x.dias >= umbral();
+    const tiempo = (d) => (d === null ? 'sin registro de uso' : d >= 365 ? 'más de un año sin abrir' : `sin abrir hace ${Math.max(3, Math.round(d / 30))} meses`);
+    const listaSU = h('ul', { class: 'lista' });
+    const pintaSU = () => listaSU.replaceChildren(...a.sin_uso.filter(cabe).map((x) => {
+      const c = h('input', { type: 'checkbox', checked: sinUso.has(x.paquete), onchange: () => { if (c.checked) sinUso.add(x.paquete); else sinUso.delete(x.paquete); actualizar(); } });
+      return h('li', {}, h('label', {}, c, h('span', {}, h('strong', {}, x.nombre), h('span', { class: 'suave' }, x.paquete), h('small', {}, tiempo(x.dias)))));
+    }));
+    const selMeses = h('select', { 'aria-label': 'Cuánto tiempo sin usar', onchange: () => { meses = +selMeses.value; for (const x of a.sin_uso) if (!cabe(x)) sinUso.delete(x.paquete); pintaSU(); actualizar(); } },
+      h('option', { value: '6', selected: true }, 'Sin usar en 6 meses'), h('option', { value: '3' }, 'Sin usar en 3 meses'));
+    if (a.sin_uso.length) pintaSU();
     const b = barra();
     mostrar(APARTE,
       h('h1', {}, 'Aligerar tu celular'),
@@ -518,6 +532,10 @@ function aligerado() {
       opcionales.length ? h('h2', {}, 'Tú decides') : null,
       opcionales.length ? h('p', { class: 'suave' }, 'Marca solo las que no uses: desaparecerán del menú.') : null,
       opcionales.length ? h('ul', { class: 'lista' }, opcionales) : null,
+      a.sin_uso.length ? h('h2', {}, 'Apps que no usas') : null,
+      a.sin_uso.length ? h('p', { class: 'suave' }, 'Apps que instalaste tú y llevas tiempo sin abrir. Se desactivan (no se borran) y puedes reactivarlas cuando quieras. No incluye el teclado ni la pantalla de inicio.') : null,
+      a.sin_uso.length ? h('div', { class: 'fila' }, selMeses) : null,
+      a.sin_uso.length ? listaSU : null,
       h('div', { class: 'fila' }, aplicar), b);
     alAvanzar = alAvanzarDe(b);
     actualizar();

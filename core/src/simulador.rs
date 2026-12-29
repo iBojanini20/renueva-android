@@ -77,6 +77,20 @@ const INSTALADAS: &[&str] = &[
 /// El simulador se niega a desactivar esta, como hacen algunos fabricantes.
 pub const PROTEGIDA: &str = "com.samsung.android.bixby.agent";
 
+/// Apps de terceros («las tuyas») del celular simulado y su último uso (vacío = sin registro).
+/// Hoy es 2026-12-29: el juego y «sin registro» entran a 3 y 6 meses; la linterna solo a 3;
+/// el banco es reciente; el teclado es viejo pero es el teclado actual, así que se excluye.
+const TERCEROS: &[(&str, &str)] = &[
+    ("com.ejemplo.juego", "2026-05-01"),
+    ("com.ejemplo.linterna", "2026-09-10"),
+    ("com.ejemplo.banco", "2026-12-20"),
+    ("com.teclado.mio", "2026-02-01"),
+    ("com.ejemplo.sinregistro", ""),
+];
+const TECLADO_SIM: &str = "com.teclado.mio";
+const LANZADOR_SIM: &str = "com.sec.android.app.launcher";
+const HOY_SIM: &str = "2026-12-29";
+
 const ZIP: &str = "lineage-22.2-20261226-nightly-sargo-signed.zip";
 const BASE_MICROG: &str = "lineage-22.2-20261114-microG-sargo";
 
@@ -120,7 +134,7 @@ impl Simulador {
                 formateado: false,
                 instalado: false,
                 escrituras: vec![],
-                activas: INSTALADAS.iter().map(|p| p.to_string()).collect(),
+                activas: INSTALADAS.iter().map(|p| p.to_string()).chain(TERCEROS.iter().map(|(p, _)| p.to_string())).collect(),
                 optimizadas: BTreeSet::new(),
                 desactivadas: ["com.google.android.videos".to_string()].into(),
                 ajustes: [("window_animation_scale".to_string(), "1.0".to_string())].into(),
@@ -218,9 +232,27 @@ impl Herramientas for Simulador {
                 "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 24000000 1 {} 84% /data\n",
                 4_900_000 - c.temporales_kb
             )),
+            (Programa::Adb, ["shell", "pm", "list", "packages", "-3", "--user", "0"]) => {
+                let instaladas: BTreeSet<&str> = c.activas.iter().chain(c.desactivadas.iter()).map(String::as_str).collect();
+                bien(&TERCEROS.iter().filter(|(p, _)| instaladas.contains(p)).map(|(p, _)| format!("package:{p}\n")).collect::<String>())
+            }
             (Programa::Adb, ["shell", "pm", "list", "packages", filtro, "--user", "0"]) => {
                 let l = if *filtro == "-d" { &c.desactivadas } else { &c.activas };
                 bien(&l.iter().map(|p| format!("package:{p}\n")).collect::<String>())
+            }
+            (Programa::Adb, ["shell", "date", "+%Y-%m-%d"]) => bien(&format!("{HOY_SIM}\n")),
+            (Programa::Adb, ["shell", "settings", "get", "secure", "default_input_method"]) => bien(&format!("{TECLADO_SIM}/.Servicio\n")),
+            (Programa::Adb, ["shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.HOME", "-a", "android.intent.action.MAIN"]) => {
+                bien(&format!("priority=0 preferredOrder=0\n{LANZADOR_SIM}/.Launcher\n"))
+            }
+            (Programa::Adb, ["shell", "dumpsys", "usagestats"]) => {
+                let mut s = String::from("In-memory stats\n  time=\"2026-12-28 10:00:00\" type=ACTIVITY_RESUMED package=com.ejemplo.banco flags=0x0\n");
+                for (p, fecha) in TERCEROS {
+                    let f = if fecha.is_empty() { "1969-12-31 19:00:00" } else { fecha };
+                    s.push_str(&format!("  package={p} totalTimeUsed=\"00:00\" lastTimeUsed=\"{f}\" totalTimeVisible=\"00:00\" appLaunchCount=0 \n"));
+                }
+                s.push_str("  package=com.android.systemui totalTimeUsed=\"10:00\" lastTimeUsed=\"2026-12-29 09:00:00\" appLaunchCount=9 \n");
+                bien(&s)
             }
             (Programa::Adb, ["shell", "pm", "disable-user", "--user", "0", p]) => {
                 drop(c);

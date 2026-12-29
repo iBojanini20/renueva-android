@@ -113,11 +113,98 @@ pub struct Espacio {
     pub libre: u64,
 }
 
+/// Una app de la persona (de terceros) que lleva tiempo sin abrirse en primer plano.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SinUso {
+    pub paquete: String,
+    pub nombre: String,
+    /// Días sin abrirla; `None` si el celular no guarda ningún registro de uso suyo.
+    pub dias: Option<u32>,
+}
+
+/// 90 días ≈ 3 meses; 180 ≈ 6 meses.
+pub const TRES_MESES: u32 = 90;
+pub const SEIS_MESES: u32 = 180;
+
+/// Día absoluto (días desde 1970-01-01) de una fecha civil. Algoritmo de H. Hinnant; sirve para
+/// restar fechas sin librerías externas.
+fn dias_civiles(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = (if y >= 0 { y } else { y - 399 }) / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// Convierte una fecha «YYYY-MM-DD…» (como la de `usagestats` o `date`) en día absoluto.
+/// `None` si el año es anterior a 2008: la wiki de Android usa 1969 para «sin registro».
+pub fn fecha_a_dia(s: &str) -> Option<i64> {
+    let s = s.trim().trim_start_matches('"');
+    let mut p = s.splitn(3, '-');
+    let y: i64 = p.next()?.parse().ok()?;
+    let m: i64 = p.next()?.parse().ok()?;
+    let d: i64 = p.next()?.get(..2)?.parse().ok()?;
+    if y < 2008 || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some(dias_civiles(y, m, d))
+}
+
+/// Último uso en primer plano (máximo `lastTimeUsed`) por paquete, leído de `dumpsys usagestats`.
+/// Las filas de eventos empiezan por `time=`, no por `package=`, así que se saltan solas.
+pub fn ultimos_usos(texto: &str) -> BTreeMap<String, i64> {
+    let mut m = BTreeMap::new();
+    for l in texto.lines() {
+        let l = l.trim();
+        let Some(resto) = l.strip_prefix("package=") else { continue };
+        let Some(pkg) = resto.split_whitespace().next() else { continue };
+        let Some(i) = l.find("lastTimeUsed=\"") else { continue };
+        if let Some(dia) = fecha_a_dia(&l[i + "lastTimeUsed=\"".len()..]) {
+            let e = m.entry(pkg.to_string()).or_insert(dia);
+            *e = (*e).max(dia);
+        }
+    }
+    m
+}
+
+/// Nombre legible a partir del identificador del paquete: el último trozo, con mayúscula inicial.
+pub fn nombre_paquete(pkg: &str) -> String {
+    let seg = pkg.rsplit('.').find(|s| !s.is_empty()).unwrap_or(pkg);
+    let mut c = seg.chars();
+    match c.next() {
+        Some(p) => p.to_uppercase().collect::<String>() + c.as_str(),
+        None => pkg.to_string(),
+    }
+}
+
+/// Apps de terceros sin abrir desde hace al menos `umbral` días (o sin registro de uso), de más
+/// a menos tiempo sin uso. Excluye las que nunca deben tocarse (las de `excluir`: teclado y
+/// lanzador actuales).
+pub fn sin_uso(terceros: &BTreeSet<String>, usos: &BTreeMap<String, i64>, hoy: i64, umbral: u32, excluir: &BTreeSet<String>) -> Vec<SinUso> {
+    let mut v: Vec<SinUso> = terceros
+        .iter()
+        .filter(|p| !excluir.contains(p.as_str()))
+        .filter_map(|p| {
+            let dias = usos.get(p).map(|u| (hoy - u).max(0) as u32);
+            match dias {
+                Some(d) if d < umbral => None,
+                _ => Some(SinUso { paquete: p.clone(), nombre: nombre_paquete(p), dias }),
+            }
+        })
+        .collect();
+    // Sin registro cuenta como «mucho tiempo»: va primero.
+    v.sort_by_key(|s| std::cmp::Reverse(s.dias.unwrap_or(u32::MAX)));
+    v
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Analisis {
     pub memoria: Option<u64>,
     pub espacio: Option<Espacio>,
     pub apps: Vec<App>,
+    /// Apps tuyas (de terceros) que llevas tiempo sin abrir. La interfaz filtra por 3 o 6 meses.
+    pub sin_uso: Vec<SinUso>,
     pub animaciones_rapidas: bool,
     /// Cambios hechos por Renueva que se pueden deshacer.
     pub por_deshacer: usize,
@@ -134,13 +221,17 @@ pub struct Informe {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Registro {
     pub desactivadas: BTreeSet<String>,
+    /// Apps tuyas (de terceros) desactivadas por no usarlas. Se deshacen igual, pero no están
+    /// en la lista cerrada, así que se guardan aparte.
+    #[serde(default)]
+    pub sin_uso: BTreeSet<String>,
     /// Valor anterior; `None` si el celular no tenía ninguno.
     pub animaciones: BTreeMap<String, Option<String>>,
 }
 
 impl Registro {
     pub fn cambios(&self) -> usize {
-        self.desactivadas.len() + usize::from(!self.animaciones.is_empty())
+        self.desactivadas.len() + self.sin_uso.len() + usize::from(!self.animaciones.is_empty())
     }
 }
 
@@ -161,6 +252,12 @@ pub fn respaldo_texto(serie: &str, r: &Registro) -> String {
         for p in &r.desactivadas {
             let nombre = app(p).map_or(p.as_str(), |a| a.nombre);
             s.push_str(&format!("  {nombre} ({p})\n    adb shell pm enable --user 0 {p}\n"));
+        }
+    }
+    if !r.sin_uso.is_empty() {
+        s.push_str("\nApps tuyas desactivadas por no usarlas. Para reactivar cualquiera:\n\n");
+        for p in &r.sin_uso {
+            s.push_str(&format!("  {} ({p})\n    adb shell pm enable --user 0 {p}\n", nombre_paquete(p)));
         }
     }
     if !r.animaciones.is_empty() {
@@ -239,6 +336,34 @@ mod tests {
         for p in ["com.facebook.katana", "com.microsoft.skydrive", "com.netflix.mediaclient", "com.samsung.android.bixby.agent"] {
             assert!(!es_nucleo(p), "{p} no es núcleo");
         }
+    }
+
+    #[test]
+    fn detecta_las_apps_sin_usar() {
+        let usagestats = "\
+            Last 24 hours:\n\
+              time=\"2026-12-28 10:00:00\" type=ACTIVITY_RESUMED package=com.ejemplo.banco flags=0x0\n\
+              package=com.ejemplo.banco totalTimeUsed=\"00:10\" lastTimeUsed=\"2026-12-20 10:00:00\" appLaunchCount=3\n\
+              package=com.ejemplo.juego totalTimeUsed=\"00:00\" lastTimeUsed=\"2026-05-01 09:00:00\" appLaunchCount=0\n\
+              package=com.ejemplo.juego totalTimeUsed=\"00:00\" lastTimeUsed=\"2026-03-01 09:00:00\" appLaunchCount=0\n\
+              package=com.ejemplo.linterna totalTimeUsed=\"00:00\" lastTimeUsed=\"2026-09-10 09:00:00\" appLaunchCount=1\n\
+              package=com.teclado.mio totalTimeUsed=\"00:00\" lastTimeUsed=\"2026-02-01 09:00:00\" appLaunchCount=0\n";
+        let hoy = fecha_a_dia("2026-12-29").unwrap();
+        let usos = ultimos_usos(usagestats);
+        // De dos filas del mismo paquete se queda con la más reciente.
+        assert_eq!(usos["com.ejemplo.juego"], fecha_a_dia("2026-05-01").unwrap());
+        let terceros: BTreeSet<String> = ["com.ejemplo.banco", "com.ejemplo.juego", "com.ejemplo.linterna", "com.teclado.mio", "com.ejemplo.sinregistro"]
+            .iter().map(|s| s.to_string()).collect();
+        let excluir: BTreeSet<String> = ["com.teclado.mio".to_string()].into();
+        let codigos = |u| sin_uso(&terceros, &usos, hoy, u, &excluir).into_iter().map(|s| s.paquete).collect::<Vec<_>>();
+        // A 3 meses: juego, linterna y la sin registro; no el banco (reciente) ni el teclado (excluido).
+        let tres = codigos(TRES_MESES);
+        assert!(tres.contains(&"com.ejemplo.juego".to_string()) && tres.contains(&"com.ejemplo.linterna".to_string()) && tres.contains(&"com.ejemplo.sinregistro".to_string()));
+        assert!(!tres.contains(&"com.ejemplo.banco".to_string()) && !tres.contains(&"com.teclado.mio".to_string()));
+        // A 6 meses: la linterna (110 días) ya no entra.
+        let seis = codigos(SEIS_MESES);
+        assert!(seis.contains(&"com.ejemplo.juego".to_string()) && !seis.contains(&"com.ejemplo.linterna".to_string()));
+        assert_eq!(nombre_paquete("com.alibaba.aliexpresshd"), "Aliexpresshd");
     }
 
     #[test]

@@ -932,6 +932,41 @@ impl Sesion {
         ligero::escala(&s.texto).map_err(|()| Error::Formato("valor de animación desconocido".into()))
     }
 
+    /// El día de hoy según el reloj del propio celular, para comparar con las fechas de uso.
+    fn hoy_celular(&self, serie: &str) -> Result<i64> {
+        let s = self.shell(serie, &["date", "+%Y-%m-%d"])?;
+        ligero::fecha_a_dia(&s.texto).ok_or_else(|| Error::Formato("no se pudo leer la fecha del celular".into()))
+    }
+
+    /// Apps que NUNCA se deben desactivar aunque no se usen: el teclado y el lanzador actuales.
+    fn criticos(&self, serie: &str) -> Result<BTreeSet<String>> {
+        let mut s = BTreeSet::new();
+        let ime = self.shell(serie, &["settings", "get", "secure", "default_input_method"])?.texto;
+        if let Some(p) = ime.trim().split('/').next().filter(|p| !p.is_empty() && *p != "null") {
+            s.insert(p.to_string());
+        }
+        let home = self
+            .shell(serie, &["cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.HOME", "-a", "android.intent.action.MAIN"])?
+            .texto;
+        if let Some(p) = home.lines().map(str::trim).rev().find(|l| l.contains('/')).and_then(|l| l.split('/').next()).filter(|p| !p.is_empty()) {
+            s.insert(p.to_string());
+        }
+        Ok(s)
+    }
+
+    /// Apps tuyas (de terceros) sin abrir desde hace al menos 3 meses, o sin registro de uso.
+    /// Nunca incluye el teclado ni el lanzador actuales. Si el celular no da datos, lista vacía.
+    fn apps_sin_uso(&self, serie: &str) -> Result<Vec<ligero::SinUso>> {
+        let terceros = self.paquetes(serie, "-3")?;
+        if terceros.is_empty() {
+            return Ok(Vec::new());
+        }
+        let usos = ligero::ultimos_usos(&self.shell(serie, &["dumpsys", "usagestats"])?.texto);
+        let hoy = self.hoy_celular(serie)?;
+        let excluir = self.criticos(serie)?;
+        Ok(ligero::sin_uso(&terceros, &usos, hoy, ligero::TRES_MESES, &excluir))
+    }
+
     pub fn analizar(&self) -> Result<Analisis> {
         let _t = self.turno()?;
         let d = self.encendido()?;
@@ -945,30 +980,47 @@ impl Sesion {
             memoria: ligero::memoria(&self.shell(&d.serie, &["cat", "/proc/meminfo"])?.texto),
             espacio: self.espacio(&d.serie)?,
             apps: ligero::APPS.iter().filter(|a| activos.contains(a.paquete)).copied().collect(),
+            sin_uso: self.apps_sin_uso(&d.serie).unwrap_or_default(),
             animaciones_rapidas: rapidas,
             por_deshacer: self.leer_registro(&d.serie)?.cambios(),
         })
     }
 
     /// Desactiva las aplicaciones elegidas (sin borrarlas), agiliza animaciones y vacía cachés.
-    pub fn aligerar(&self, elegidas: &[String], animaciones: bool, caches: bool, optimizar: bool, progreso: Progreso) -> Result<Informe> {
+    /// `sin_uso` son apps tuyas (de terceros) que la persona marcó por no usarlas; se revalidan
+    /// aquí: solo se desactivan si siguen siendo de terceros y no son el teclado ni el lanzador.
+    pub fn aligerar(&self, elegidas: &[String], sin_uso: &[String], animaciones: bool, caches: bool, optimizar: bool, progreso: Progreso) -> Result<Informe> {
         let _t = self.turno()?;
         let apps = elegidas
             .iter()
             .map(|p| ligero::app(p).ok_or_else(|| Error::Aviso("Una de las aplicaciones no está en la lista segura. No se cambió nada.".into())))
             .collect::<Result<Vec<_>>>()?;
         let d = self.encendido()?;
+        // Revalidación de seguridad de las apps sin uso: tienen que seguir siendo tuyas (de
+        // terceros) y no pueden ser el teclado ni el lanzador actuales. Lo que no cumpla se ignora.
+        let sin_uso: Vec<String> = if sin_uso.is_empty() {
+            Vec::new()
+        } else {
+            let terceros = self.paquetes(&d.serie, "-3")?;
+            let criticos = self.criticos(&d.serie)?;
+            sin_uso
+                .iter()
+                .filter(|p| crate::red::nombre_seguro(p) && terceros.contains(p.as_str()) && !criticos.contains(p.as_str()) && ligero::app(p).is_none())
+                .cloned()
+                .collect()
+        };
         let mut registro = self.leer_registro(&d.serie)?;
         let mut informe = Informe::default();
         let activos = self.paquetes(&d.serie, "-e")?;
         // Se optimizan las que se quedan, no las que acabamos de desactivar.
-        let intentadas: BTreeSet<&str> = apps.iter().map(|a| a.paquete).collect();
+        let mut intentadas: BTreeSet<&str> = apps.iter().map(|a| a.paquete).collect();
+        intentadas.extend(sin_uso.iter().map(String::as_str));
         let optimizar_lista: Vec<String> = if optimizar {
             activos.iter().filter(|p| !intentadas.contains(p.as_str()) && ligero::es_nucleo(p)).cloned().collect()
         } else {
             Vec::new()
         };
-        let fijos = apps.len() as u64;
+        let fijos = (apps.len() + sin_uso.len()) as u64;
         let total = fijos + 2 + optimizar_lista.len() as u64;
         let mut hechas_opt = 0u64;
         for (i, a) in apps.iter().enumerate() {
@@ -981,6 +1033,15 @@ impl Sesion {
             self.guardar_registro(&d.serie, &registro)?;
             self.shell(&d.serie, &["pm", "disable-user", "--user", "0", a.paquete])?;
         }
+        for (j, p) in sin_uso.iter().enumerate() {
+            progreso(&ligero::nombre_paquete(p), (apps.len() + j) as u64, total);
+            if !activos.contains(p) {
+                continue;
+            }
+            registro.sin_uso.insert(p.clone());
+            self.guardar_registro(&d.serie, &registro)?;
+            self.shell(&d.serie, &["pm", "disable-user", "--user", "0", p])?;
+        }
         // Se cree a la lista del celular, no a la respuesta de cada orden.
         let desactivados = self.paquetes(&d.serie, "-d")?;
         for a in apps.iter().filter(|a| activos.contains(a.paquete)) {
@@ -989,6 +1050,15 @@ impl Sesion {
             } else {
                 registro.desactivadas.remove(a.paquete);
                 informe.fallidas.push(a.nombre.into());
+            }
+        }
+        for p in sin_uso.iter().filter(|p| activos.contains(p.as_str())) {
+            let nombre = ligero::nombre_paquete(p);
+            if desactivados.contains(p) {
+                informe.hechas.push(nombre);
+            } else {
+                registro.sin_uso.remove(p);
+                informe.fallidas.push(nombre);
             }
         }
         self.guardar_registro(&d.serie, &registro)?;
@@ -1034,21 +1104,26 @@ impl Sesion {
         let d = self.encendido()?;
         let mut registro = self.leer_registro(&d.serie)?;
         let mut informe = Informe::default();
-        let pendientes: Vec<_> = registro.desactivadas.iter().cloned().collect();
+        // Apps de la lista segura y apps tuyas sin uso: ambas se reactivan igual.
+        let pendientes: Vec<_> = registro.desactivadas.iter().chain(registro.sin_uso.iter()).cloned().collect();
         let total = pendientes.len() as u64 + 1;
         for (i, p) in pendientes.iter().enumerate() {
-            // El registro es un archivo y pudo cambiar: solo se usa si está en la lista segura.
-            let Some(a) = ligero::app(p) else { continue };
-            progreso(a.nombre, i as u64, total);
-            self.shell(&d.serie, &["pm", "enable", "--user", "0", a.paquete])?;
+            // El registro es un archivo y pudo cambiar: solo se tocan nombres de paquete válidos.
+            if !crate::red::nombre_seguro(p) {
+                continue;
+            }
+            let nombre = ligero::app(p).map_or_else(|| ligero::nombre_paquete(p), |a| a.nombre.into());
+            progreso(&nombre, i as u64, total);
+            self.shell(&d.serie, &["pm", "enable", "--user", "0", p])?;
         }
         let desactivados = self.paquetes(&d.serie, "-d")?;
         for p in pendientes {
-            let nombre = ligero::app(&p).map_or(p.clone(), |a| a.nombre.into());
+            let nombre = ligero::app(&p).map_or_else(|| ligero::nombre_paquete(&p), |a| a.nombre.into());
             if desactivados.contains(&p) {
                 informe.fallidas.push(nombre);
             } else {
                 registro.desactivadas.remove(&p);
+                registro.sin_uso.remove(&p);
                 informe.hechas.push(nombre);
             }
         }

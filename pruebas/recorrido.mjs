@@ -46,6 +46,8 @@ let mal=0;try{
  await clic('Ver si sirve');await titulo('Sí: Google Pixel 3a sirve');await hasta(`document.body.innerText.includes('Modo fastboot')&&document.body.innerText.includes('Con el celular apagado')`);console.log('botones en español:',(await ev(`[...document.querySelectorAll('#paso dd')].map(d=>d.textContent).find(t=>t.includes('Con el celular'))`)));await clic('Buscar otro');await titulo('Busca tu celular por su nombre');
  await escribir('SM-G960F');await clic('Buscar');await hasta(`document.body.innerText.includes('código starlte')`);await clic('Ver si sirve');await titulo('Renueva no puede instalarlo en Samsung Galaxy S9');console.log('buscar Samsung OK');await clic('Volver al inicio');await titulo(inicio);
  await empezar('samsung');await clic('Aligerar este celular');await titulo('Aligerar tu celular');await foto('15-aligerar');
+ await hasta(`document.body.innerText.includes('Apps que no usas')`);console.log('apps sin uso (6 meses):',(await ev(`[...document.querySelectorAll('.lista label')].map(l=>l.innerText).filter(t=>t.includes('sin')).join(' | ')`)).replace(/\n/g,' '));
+ await ev(`[...document.querySelectorAll('.lista label')].find(l=>l.innerText.startsWith('Juego')).click()`);
  await ev(`[...document.querySelectorAll('.lista label')].find(l=>l.innerText.startsWith('Bixby')).click()`);await clic('Aligerar');
  await titulo('Tu celular quedó más ligero');await foto('16-aligerado');console.log('aligerar:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | '));
  await clic('Guardar un respaldo en Documentos');await hasta(`document.body.innerText.includes('Respaldo guardado')`);console.log('respaldo OK');

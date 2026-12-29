@@ -29,8 +29,11 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 - No añadir formas de saltarse bloqueos de cuenta de Google, de robo o de operador.
 - Cada caso nuevo que escriba en el celular necesita su prueba con el simulador.
 
-- Aligerar solo desactiva paquetes de `ligero::APPS`, nunca los borra, y anota cada cambio antes de
-  hacerlo. No añadir un paquete sin saber qué función tiene y qué depende de él.
+- Aligerar nunca borra: solo desactiva (reversible) y anota cada cambio antes de hacerlo. Desactiva
+  paquetes de `ligero::APPS` (no añadir uno sin saber qué función tiene y qué depende de él) y, aparte,
+  apps de terceros que la persona marque por no usarlas. Esas últimas se revalidan al aplicar: solo si
+  siguen siendo de terceros (`pm list packages -3`) y no son el teclado ni el lanzador actuales; nunca
+  paquetes del sistema. Se guardan en `Registro::sin_uso` y se deshacen igual que las demás.
 - «Optimizar» recompila solo el núcleo del sistema (`ligero::NUCLEO`) con `pm compile -m speed`, para que
   tarde poco; no desactiva ni borra nada y, como vaciar cachés, no se anota para deshacer. Para ampliar o
   reducir qué se optimiza, editar `NUCLEO`, nunca compilar paquetes al azar.

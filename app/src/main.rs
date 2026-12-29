@@ -302,8 +302,8 @@ async fn analizar(app: AppHandle) -> Respuesta<Analisis> {
 }
 
 #[tauri::command]
-async fn aligerar(app: AppHandle, paquetes: Vec<String>, animaciones: bool, caches: bool, optimizar: bool) -> Respuesta<Informe> {
-    con(app, move |s, a| s.aligerar(&paquetes, animaciones, caches, optimizar, &mut avisar(a))).await
+async fn aligerar(app: AppHandle, paquetes: Vec<String>, sin_uso: Vec<String>, animaciones: bool, caches: bool, optimizar: bool) -> Respuesta<Informe> {
+    con(app, move |s, a| s.aligerar(&paquetes, &sin_uso, animaciones, caches, optimizar, &mut avisar(a))).await
 }
 
 #[tauri::command]
