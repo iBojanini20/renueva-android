@@ -54,6 +54,11 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 - Un ZIP propio solo se usa con su SHA-256, para el modelo exacto y sin particiones fuera de la lista de
   `propio.rs`. El arranque y la recuperación siguen siendo los oficiales de LineageOS.
 
+## Publicar
+
+Cambiar la versión en `Cargo.toml` y `app/tauri.conf.json`, escribir `docs/notas/vX.Y.Z.md` y, con permiso de la
+persona, subir la etiqueta `vX.Y.Z`: GitHub compila y publica el ejecutable con esas notas.
+
 ## Comprobar
 
 `cargo test`, y `node pruebas/recorrido.mjs <exe> <carpeta absoluta> 9341` si cambió la interfaz.

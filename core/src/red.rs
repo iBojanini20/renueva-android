@@ -11,7 +11,7 @@ fn agente() -> ureq::Agent {
         .https_only(true)
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(30))
-        .user_agent("renueva/0.1")
+        .user_agent(concat!("renueva/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 

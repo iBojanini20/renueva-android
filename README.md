@@ -3,8 +3,8 @@
 App de Windows que le da vida nueva a un celular Android viejo: lo guía paso a paso para instalar
 LineageOS u otro sistema, o para **aligerarlo** sin cambiarlo. Hecha con Rust y Tauri, toda en español.
 
-> **Experimental.** «Aligerar» ya se probó en un celular real (un Galaxy A20); la **instalación** de
-> sistemas, por ahora, solo en el simulador. Instalar borra el celular y puede dejarlo inservible.
+> **Experimental.** «Aligerar», «Revisar cómo está» y «Llevar Renueva al celular» ya se probaron en un
+> celular real (un Galaxy A20); la **instalación** de sistemas, por ahora, solo en el simulador. Instalar borra el celular y puede dejarlo inservible.
 > Úsala bajo tu responsabilidad.
 
 ![Pantalla de inicio de Renueva](docs/inicio.png)
@@ -33,6 +33,16 @@ núcleo del sistema (arranque, pantalla, teléfono…) para que vaya más ágil,
 Al terminar puedes **comprobar la mejora** con una prueba que mide el arranque de tus apps (ver
 [mediciones reales en un Galaxy A20](docs/mediciones.md)).
 
+**Revisar cómo está** da un semáforo del celular (parches de seguridad, Play Protect, batería, espacio, memoria
+y sistema) y muestra las aplicaciones con permisos que usan los fraudes, como leer la pantalla o las
+notificaciones. Solo lee: no puede saber si una aplicación es mala y no quita nada por su cuenta.
+
+**Llevar Renueva al celular** instala por USB la app [Renueva Aligerar](android/README.md) y
+[Shizuku](https://shizuku.rikka.app/), y lo enciende, para seguir aligerando sin el computador. Necesita
+Android 8 o más nuevo, y hay que volver a encenderlo cada vez que el celular se reinicia.
+
+También puedes **buscar tu celular por su nombre**, sin conectarlo, para saber si sirve.
+
 Incluye una simulación para recorrer todo sin conectar un celular.
 
 ## Capturas
@@ -44,6 +54,14 @@ Incluye una simulación para recorrer todo sin conectar un celular.
 **Aligerar** — desactiva aplicaciones de relleno, agiliza y optimiza, todo reversible:
 
 ![Pantalla de aligerar](docs/aligerar.png)
+
+**Revisa cómo está** — semáforo y aplicaciones con permisos peligrosos (celular simulado):
+
+![Semáforo del celular y aplicaciones para revisar](docs/revisar.png)
+
+**Llévala al celular** — para aligerar sin el computador:
+
+![Pantalla para instalar la app en el celular](docs/llevar.png)
 
 **Comprueba la mejora** — mide cuánto tardan en abrir tus apps principales:
 
@@ -60,7 +78,7 @@ La [guía para colaborar](CONTRIBUTING.md) explica por dónde empezar.
 
 ## Usarla y desarrollarla
 
-Descarga **Renueva.exe** desde la [página de versiones](https://github.com/iBojanini20/renueva-android/releases) y ábrelo; necesita Windows 10 u 11 (con WebView2, que ya viene incluido). Para compilarla tú mismo hacen falta Rust y las Build Tools de C++ de Microsoft; el recorrido automático usa además Node.
+Descarga **Renueva.exe** desde la [última versión](https://github.com/iBojanini20/renueva-android/releases/latest) y ábrelo; necesita Windows 10 u 11 (con WebView2, que ya viene incluido). No está firmado, así que Windows puede avisar de que no lo conoce. Para compilarla tú mismo hacen falta Rust y las Build Tools de C++ de Microsoft; el recorrido automático usa además Node.
 
 ```powershell
 cargo run -p renueva
