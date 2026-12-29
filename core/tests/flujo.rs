@@ -54,6 +54,25 @@ fn instalacion_completa() {
 }
 
 #[test]
+fn se_busca_el_celular_por_modelo_sin_conectarlo() {
+    let b = banco(Escenario::Normal);
+    // Por nombre comercial se llega al código correcto, sin haber conectado nada.
+    let r = b.s.buscar_modelo("Pixel 3a").unwrap();
+    assert_eq!(r.first().map(|m| m.codigo.as_str()), Some("sargo"));
+    // Por número de modelo se encuentra el Samsung.
+    assert_eq!(b.s.buscar_modelo("SM-G960F").unwrap().first().map(|m| m.codigo.clone()), Some("starlte".into()));
+    // La consulta dice la compatibilidad y trae los datos del modelo.
+    let c = b.s.consultar_modelo("sargo").unwrap();
+    assert_eq!(c.compat.nivel, Nivel::Automatico);
+    assert_eq!(c.modelo.nombre, "Pixel 3a");
+    // Un Samsung existe pero no es automático: se envía a la guía.
+    let s = b.s.consultar_modelo("starlte").unwrap();
+    assert_eq!(s.compat.nivel, Nivel::Guia);
+    // Consultar no inventa un celular conectado.
+    assert!(b.s.compatibilidad().is_err());
+}
+
+#[test]
 fn las_particiones_previas_van_primero_y_en_orden() {
     let b = banco(Escenario::ConParticiones);
     hasta_desbloqueado(&b);
@@ -247,6 +266,15 @@ fn servidores_oficiales() {
     let v = ver("apollon", "M2007J3SG");
     println!("{:?} {:?} {:?}", v.nivel, v.motivos, v.ficha.map(|f| f.nombre));
     assert_eq!(ver("no_existe_este_modelo", "X").nivel, Nivel::No);
+
+    // El índice real de la wiki se baja, se descodifica y permite buscar por nombre.
+    use renueva_core::catalogo::{buscar_modelos, leer_indice, Fuente};
+    let indice = leer_indice(&Oficial.indice().unwrap().expect("la wiki trae el índice")).unwrap();
+    println!("modelos en el índice: {}", indice.len());
+    assert!(indice.len() > 500);
+    let por = |q: &str| buscar_modelos(&indice, q).into_iter().next().map(|m| m.codigo);
+    println!("Pixel 3a -> {:?} | Vibe K5 -> {:?}", por("Pixel 3a"), por("Vibe K5"));
+    assert_eq!(por("Pixel 3a").as_deref(), Some("sargo"));
 
     // Continuar una descarga a medias.
     let dir = tempfile::tempdir().unwrap();

@@ -123,11 +123,22 @@ pub struct PruebaApp {
     pub optimizada: bool,
 }
 
+/// Lo que se sabe de un modelo buscado sin conectarlo: su compatibilidad y qué otros
+/// sistemas existen para él.
+#[derive(Debug, Clone, Serialize)]
+pub struct Consulta {
+    pub modelo: catalogo::Modelo,
+    pub compat: Compatibilidad,
+    pub sistemas: Busqueda,
+}
+
 pub struct Sesion {
     h: Box<dyn Herramientas>,
     fuente: Box<dyn Fuente>,
     carpeta: PathBuf,
     estado: Mutex<Estado>,
+    /// Índice de modelos de la wiki, leído una sola vez (pesa varios MB).
+    indice: Mutex<Option<Vec<catalogo::Modelo>>>,
     ocupado: Mutex<()>,
     cancelar: AtomicBool,
     espera: Duration,
@@ -145,6 +156,7 @@ impl Sesion {
             fuente,
             carpeta,
             estado: Mutex::new(estado),
+            indice: Mutex::new(None),
             ocupado: Mutex::new(()),
             cancelar: AtomicBool::new(false),
             espera,
@@ -332,6 +344,70 @@ impl Sesion {
             }
             _ => aviso("Este celular no está aprobado para la instalación automática."),
         }
+    }
+
+    // --- Buscar por modelo, sin conectar el celular ------------------------------------
+
+    /// El índice de modelos de la wiki, leído una sola vez y guardado en memoria.
+    fn indice(&self) -> Result<Vec<catalogo::Modelo>> {
+        if let Some(v) = self.indice.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Ok(v);
+        }
+        let texto = self
+            .fuente
+            .indice()?
+            .ok_or_else(|| Error::Red("No se pudo leer la lista de modelos de la wiki.".into()))?;
+        let v = catalogo::leer_indice(&texto)?;
+        *self.indice.lock().unwrap_or_else(|e| e.into_inner()) = Some(v.clone());
+        Ok(v)
+    }
+
+    /// Modelos que concuerdan con lo que la persona escribió (código, número o nombre).
+    pub fn buscar_modelo(&self, consulta: &str) -> Result<Vec<catalogo::Modelo>> {
+        let _t = self.turno()?;
+        Ok(catalogo::buscar_modelos(&self.indice()?, consulta))
+    }
+
+    /// Compatibilidad y otros sistemas de un modelo elegido de la búsqueda, sin conectarlo.
+    pub fn consultar_modelo(&self, codigo: &str) -> Result<Consulta> {
+        let _t = self.turno()?;
+        if !crate::red::nombre_seguro(codigo) {
+            return aviso("Ese código de modelo no es válido.");
+        }
+        let d = Dispositivo {
+            serie: String::new(),
+            marca: String::new(),
+            modelo: String::new(),
+            codigo: codigo.to_string(),
+            android: String::new(),
+            nombres: vec![codigo.to_string()],
+            bateria: None,
+            desbloqueado: None,
+            permite_desbloqueo: None,
+            sistema_modificado: false,
+        };
+        let compat = catalogo::comprobar(self.fuente.as_ref(), &d)?;
+        let sistemas = sistemas::buscar(self.fuente.as_ref(), codigo, &compat);
+        // Datos para mostrar: del índice si está; si no, de la ficha oficial.
+        let modelo = self
+            .indice()
+            .ok()
+            .and_then(|i| i.into_iter().find(|m| m.codigo == codigo))
+            .or_else(|| {
+                compat.ficha.as_ref().map(|f| catalogo::Modelo {
+                    codigo: f.codigo.clone(),
+                    nombre: f.nombre.clone(),
+                    marca: f.marca.clone(),
+                    modelos: f.modelos.clone(),
+                })
+            })
+            .unwrap_or_else(|| catalogo::Modelo {
+                codigo: codigo.to_string(),
+                nombre: String::new(),
+                marca: String::new(),
+                modelos: Vec::new(),
+            });
+        Ok(Consulta { modelo, compat, sistemas })
     }
 
     /// Busca otros sistemas para el mismo modelo. Que uno no responda no impide usar los demás.

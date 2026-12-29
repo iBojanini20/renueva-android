@@ -157,6 +157,11 @@ function inicio() {
     h('div', { class: 'fila' }, boton('Preparar mi celular', () => hacer(async () => {
       if (await invoke('iniciar', { simulacion: null })) conectar(); else herramientas();
     }), 'principal')),
+    h('p', { class: 'suave' }, '¿Aún no lo tienes a la mano? Mira si tu celular sirve buscándolo por su nombre o su número de modelo, sin conectarlo.'),
+    h('div', { class: 'fila' }, boton('Buscar mi celular por su nombre', () => hacer(async () => {
+      await invoke('iniciar', { simulacion: null });
+      buscarModelo(inicio);
+    }))),
     h('h2', {}, '¿Quieres practicar primero?'),
     h('p', { class: 'suave' }, 'La simulación recorre los mismos pasos con un celular de mentira. No hace falta conectar nada.'),
     h('div', { class: 'fila' }, sel, boton('Empezar simulación', () => hacer(async () => {
@@ -195,6 +200,8 @@ function conectar(mensaje) {
       'Vuelve a Ajustes, entra en Opciones de desarrollador y activa «Depuración USB».',
       'Conéctalo al computador con un cable que transmita datos.'),
     h('div', { class: 'fila' }, boton('Buscar celular', () => hacer(buscar), 'principal'), boton('No lo reconoce', controladores)),
+    h('p', { class: 'suave' }, '¿No puedes conectarlo ahora? Búscalo por su nombre para saber si sirve.'),
+    h('div', { class: 'fila' }, boton('Buscarlo por su nombre', () => buscarModelo(conectar))),
     res);
   celular(['Opciones de', 'desarrollador', '', 'Depuración USB', '>ACTIVADA'], 'Así debe quedar la opción.');
 
@@ -263,6 +270,92 @@ function controladores() {
     };
     const [clase, texto] = m[d.situacion] || ['ojo', 'No se pudo interpretar el estado.'];
     estado.replaceChildren(aviso(clase, texto));
+  });
+}
+
+// --- Buscar el celular por su nombre, sin conectarlo --------------------------------
+
+function buscarModelo(volver = inicio) {
+  const inp = h('input', {
+    type: 'text', autocomplete: 'off', spellcheck: false,
+    placeholder: 'Ej.: Pixel 3a, SM-A205U, sargo', 'aria-label': 'Nombre o modelo del celular',
+    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); buscar(); } },
+  });
+  const res = h('div');
+  const buscar = () => hacer(async () => {
+    const q = inp.value.trim();
+    if (q.length < 2) { res.replaceChildren(aviso('ojo', 'Escribe al menos el nombre o el número de modelo de tu celular.')); return; }
+    res.replaceChildren(aviso('', 'Buscando en la lista de LineageOS…'));
+    const lista = await invoke('buscar_modelo', { consulta: q });
+    if (!lista.length) {
+      res.replaceChildren(aviso('ojo', 'No encontré ningún celular así. Prueba con el nombre comercial (por ejemplo «Pixel 3a») o el número de modelo, que suele estar en Ajustes → Acerca del teléfono o detrás de la tapa.'));
+      return;
+    }
+    res.replaceChildren(
+      h('p', { class: 'suave' }, lista.length >= 25 ? 'Estos son los primeros resultados. Si no ves el tuyo, escribe algo más preciso.' : `${lista.length} resultado${lista.length > 1 ? 's' : ''}:`),
+      h('ul', { class: 'lista' }, lista.map((m) => h('li', {}, h('div', { class: 'otro' },
+        h('span', {}, h('strong', {}, `${m.marca} ${m.nombre}`.trim() || m.codigo),
+          m.modelos.length ? h('span', { class: 'suave' }, m.modelos.slice(0, 5).join(', ')) : null,
+          h('small', {}, 'código ' + m.codigo)),
+        boton('Ver si sirve', () => consultaModelo(m)))))));
+  });
+  mostrar(APARTE,
+    h('h1', {}, 'Busca tu celular por su nombre'),
+    h('p', {}, 'Escribe el nombre comercial, el número de modelo o el nombre en clave. Te digo si Renueva puede instalarle un sistema nuevo y qué proyectos existen para él, sin necesidad de conectarlo.'),
+    h('div', { class: 'fila' }, inp, boton('Buscar', buscar, 'principal')),
+    res,
+    h('div', { class: 'fila' }, boton('Volver', () => volver())));
+  celular(['', '  Buscador', '', '  Escribe el', '  modelo.']);
+  inp.focus();
+}
+
+function consultaModelo(m) {
+  const nombreDe = (x) => `${x.marca} ${x.nombre}`.trim() || x.codigo;
+  const v = mostrar(APARTE, h('h1', {}, `Mirando ${nombreDe(m)}`), h('p', { class: 'suave' }, 'Consultando LineageOS y otros proyectos. Puede tardar un minuto.'));
+  celular(['', '  Consultando…']);
+  hacer(async () => {
+    let c;
+    try { c = await invoke('consultar_modelo', { codigo: m.codigo }); } catch (e) {
+      if (v === vista) zona.append(h('div', { class: 'fila' }, boton('Intentar de nuevo', () => consultaModelo(m), 'principal'), boton('Volver', () => buscarModelo())));
+      throw e;
+    }
+    if (v !== vista) return;
+    const nombre = nombreDe(c.modelo);
+    const directas = c.sistemas.opciones.filter((o) => o.nivel === 'automatico');
+    const otras = c.sistemas.opciones.filter((o) => o.nivel !== 'automatico');
+    const tamano = (o) => (o.version ? `descarga de ${gb([o.version.sistema, o.version.recovery, ...o.version.previas].reduce((t, a) => t + a.bytes, o.version.vaciar_super?.bytes ?? 0))}` : null);
+    const detalles = (o) => [datosDe(o), tamano(o)].filter(Boolean).join(' · ');
+    const listaOtras = [
+      otras.length ? h('h2', {}, directas.length ? 'Otros sistemas para este modelo' : 'Sistemas que existen para este modelo') : null,
+      otras.length ? h('p', { class: 'suave' }, 'Se instalan con la guía de cada proyecto, fuera de Renueva. Léela completa antes de empezar.') : null,
+      otras.length ? h('ul', { class: 'lista' }, otras.map((o) => h('li', {}, h('div', { class: 'otro' },
+        h('span', {}, h('strong', {}, o.nombre), h('span', { class: 'suave' }, o.detalle), datosDe(o) ? h('small', {}, datosDe(o)) : null),
+        enlace('Ver guía', `sistema-${o.id}`))))) : null,
+      c.sistemas.sin_respuesta.length ? h('p', { class: 'suave' }, `No respondieron: ${c.sistemas.sin_respuesta.join(', ')}. Puede que tengan algo para este modelo.`) : null,
+    ];
+    const volver = h('div', { class: 'fila' }, boton('Buscar otro', () => buscarModelo(), 'principal'), boton('Volver al inicio', inicio));
+    if (directas.length) {
+      mostrar(APARTE,
+        h('h1', {}, `Sí: ${nombre} sirve`),
+        h('p', {}, 'Renueva puede instalarle un sistema nuevo paso a paso. Cuando lo tengas a la mano, vuelve al inicio, pulsa «Preparar mi celular» y conéctalo.'),
+        h('ul', { class: 'lista' }, directas.map((o) => h('li', {}, h('div', {},
+          h('span', { class: 'marca bien', 'aria-label': 'Disponible' }, '✓'),
+          h('span', {}, h('strong', {}, o.nombre), h('span', { class: 'suave' }, o.detalle), detalles(o) ? h('small', {}, detalles(o)) : null))))),
+        ...listaOtras,
+        c.compat.guia ? h('div', { class: 'fila' }, enlace('Ver la ficha oficial', 'guia')) : null,
+        volver);
+      celular(['', '  ✓ Compatible', '', `  ${nombre}`]);
+    } else {
+      const titulo = c.compat.nivel === 'guia' || otras.length ? `Renueva no puede instalarlo en ${nombre}` : `${nombre} no es compatible`;
+      mostrar(APARTE,
+        h('h1', {}, titulo),
+        c.compat.motivos.length ? aviso(c.compat.nivel === 'no' ? 'mal' : 'ojo', h('ul', {}, c.compat.motivos.map((x) => h('li', {}, x)))) : null,
+        h('p', {}, 'Aun así, cuando lo conectes puedes aligerarlo: quitar del medio aplicaciones de relleno y agilizarlo, sin borrar nada y con opción de deshacer.'),
+        ...listaOtras,
+        c.compat.guia ? h('div', { class: 'fila' }, enlace('Ver la ficha oficial', 'guia')) : null,
+        volver);
+      celular(['', `  ${nombre}`, '', '  Sin sistema', '  automático.']);
+    }
   });
 }
 

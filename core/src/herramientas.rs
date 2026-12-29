@@ -52,6 +52,19 @@ pub trait Herramientas: Send + Sync {
     }
 }
 
+/// Herramientas vacías para una sesión que solo consulta la wiki (buscar por modelo) cuando
+/// todavía no están instalados adb ni fastboot. No puede hablar con ningún celular.
+pub struct SinConexion;
+
+impl Herramientas for SinConexion {
+    fn ejecutar(&self, programa: Programa, _: &[&str], _: Option<Duration>, _: &mut dyn FnMut(&str)) -> Result<Salida> {
+        Err(Error::Programa {
+            programa: programa.nombre().into(),
+            detalle: "todavía no están instaladas las herramientas de Google".into(),
+        })
+    }
+}
+
 pub struct Reales {
     carpeta: PathBuf,
 }

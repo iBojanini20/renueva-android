@@ -340,6 +340,18 @@ impl Fuente for Simulador {
         })
     }
 
+    fn indice(&self) -> Result<Option<String>> {
+        Ok(Some(
+            serde_json::json!({
+                "sargo": {"codename": "sargo", "name": "Pixel 3a", "vendor": "Google",
+                    "models": ["G020F", "G020G", "G020H"]},
+                "starlte": {"codename": "starlte", "name": "Galaxy S9", "vendor": "Samsung",
+                    "models": ["SM-G960F"]}
+            })
+            .to_string(),
+        ))
+    }
+
     fn versiones(&self, _: &str) -> Result<Option<String>> {
         let archivos: Vec<_> = [ZIP, "boot.img", "dtbo.img", "vbmeta.img"]
             .iter()

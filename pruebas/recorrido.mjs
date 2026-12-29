@@ -41,7 +41,10 @@ let mal=0;try{
  await titulo('Tu celular tiene sistema nuevo');console.log('OK archivo propio');await clic('Volver al inicio');await titulo(inicio);
  await ev(`(()=>{document.querySelector('select').value='normal'})()`);await clic('Empezar simulación');await titulo('Conecta tu celular');
  await clic('No lo reconoce');await titulo('Si Windows no reconoce tu celular');await foto('22-controladores');await hasta(`!!document.querySelector('#paso .aviso')`);console.log('controladores:',(await ev(`document.querySelector('#paso .aviso').textContent`)).replace(/\n+/g,' ').slice(0,90));
- await clic('Comprobar de nuevo');await titulo('Si Windows no reconoce tu celular');await clic('Volver');await titulo('Conecta tu celular');await clic('Volver al inicio');await titulo(inicio);
+ await clic('Comprobar de nuevo');await titulo('Si Windows no reconoce tu celular');await clic('Volver');await titulo('Conecta tu celular');
+ await clic('Buscarlo por su nombre');await titulo('Busca tu celular por su nombre');await escribir('Pixel 3a');await clic('Buscar');await hasta(`document.body.innerText.includes('código sargo')`);await foto('23-buscar');
+ await clic('Ver si sirve');await titulo('Sí: Google Pixel 3a sirve');console.log('buscar modelo:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | ').slice(0,120));await clic('Buscar otro');await titulo('Busca tu celular por su nombre');
+ await escribir('SM-G960F');await clic('Buscar');await hasta(`document.body.innerText.includes('código starlte')`);await clic('Ver si sirve');await titulo('Renueva no puede instalarlo en Samsung Galaxy S9');console.log('buscar Samsung OK');await clic('Volver al inicio');await titulo(inicio);
  await empezar('samsung');await clic('Aligerar este celular');await titulo('Aligerar tu celular');await foto('15-aligerar');
  await ev(`[...document.querySelectorAll('.lista label')].find(l=>l.innerText.startsWith('Bixby')).click()`);await clic('Aligerar');
  await titulo('Tu celular quedó más ligero');await foto('16-aligerado');console.log('aligerar:',(await ev(`document.querySelector('#paso').innerText`)).replace(/\n+/g,' | '));

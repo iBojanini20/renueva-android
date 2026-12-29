@@ -1,12 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use renueva_core::catalogo::{Compatibilidad, EntradaRecovery, Oficial};
+use renueva_core::catalogo::{Compatibilidad, EntradaRecovery, Modelo, Oficial};
 use renueva_core::dispositivo::Modo;
 use renueva_core::drivers::Diagnostico;
-use renueva_core::herramientas::{self, Reales};
+use renueva_core::herramientas::{self, Reales, SinConexion};
 use renueva_core::ligero::{Analisis, Informe};
 use renueva_core::propio::Examen;
-use renueva_core::sesion::{Deteccion, Elegido, EstadoDesbloqueo, FinInstalacion, PruebaApp, Revision, Sesion};
+use renueva_core::sesion::{Consulta, Deteccion, Elegido, EstadoDesbloqueo, FinInstalacion, PruebaApp, Revision, Sesion};
 use renueva_core::simulador::{zip_propio, Escenario, Simulador};
 use renueva_core::sistemas::Busqueda;
 use serde::Serialize;
@@ -91,7 +91,10 @@ async fn iniciar(app: AppHandle, simulacion: Option<Escenario>) -> Respuesta<boo
         }
         guardar(&estado.simulador, None);
         let Some(h) = Reales::en(&base.join("platform-tools")) else {
-            guardar(&estado.sesion, None);
+            // Sin adb ni fastboot todavía: dejamos una sesión solo para buscar modelos en la
+            // wiki (no habla con ningún celular) y avisamos que faltan las herramientas.
+            let s = Sesion::nueva(Box::new(SinConexion), Box::new(Oficial), base.join("celular"), Duration::from_secs(1)).map_err(error)?;
+            guardar(&estado.sesion, Some(Arc::new(s)));
             return Ok(false);
         };
         h.iniciar_servidor().map_err(error)?;
@@ -122,6 +125,23 @@ async fn instalar_herramientas(app: AppHandle) -> Respuesta<()> {
 #[tauri::command]
 async fn detectar(app: AppHandle) -> Respuesta<Deteccion> {
     con(app, |s, _| s.detectar()).await
+}
+
+/// Busca modelos en la wiki por lo que escriba la persona, sin conectar el celular.
+#[tauri::command]
+async fn buscar_modelo(app: AppHandle, consulta: String) -> Respuesta<Vec<Modelo>> {
+    con(app, move |s, _| s.buscar_modelo(&consulta)).await
+}
+
+/// Compatibilidad y otros sistemas de un modelo elegido de la búsqueda.
+#[tauri::command]
+async fn consultar_modelo(app: AppHandle, codigo: String) -> Respuesta<Consulta> {
+    let c = con(app.clone(), move |s, _| s.consultar_modelo(&codigo)).await?;
+    let estado = app.state::<App>();
+    guardar(&estado.guia, c.compat.guia.clone());
+    let guias = c.sistemas.opciones.iter().filter_map(|o| Some((o.id.clone(), o.guia.clone()?))).collect();
+    guardar(&estado.guias, guias);
+    Ok(c)
 }
 
 #[tauri::command]
@@ -345,7 +365,7 @@ fn main() {
     let r = tauri::Builder::default()
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            iniciar, instalar_herramientas, detectar, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
+            iniciar, instalar_herramientas, detectar, buscar_modelo, consultar_modelo, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
             sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, exportar_respaldo, probar_optimizacion, diagnostico_usb, abrir_administrador, tocar, abrir_enlace
         ])

@@ -50,6 +50,38 @@ pub fn texto(url: &str) -> Result<String> {
     texto_opcional(url)?.ok_or_else(|| Error::Red("la página no existe".into()))
 }
 
+/// Descodifica una cadena de URL: `+` pasa a espacio y `%XX` al byte que representa.
+/// Pensada para texto UTF-8 (el índice de modelos de la wiki llega así).
+pub fn descodificar_url(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut salida: Vec<u8> = Vec::with_capacity(b.len());
+    let hex = |c: u8| (c as char).to_digit(16);
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => {
+                salida.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < b.len() => match (hex(b[i + 1]), hex(b[i + 2])) {
+                (Some(a), Some(c)) => {
+                    salida.push((a * 16 + c) as u8);
+                    i += 3;
+                }
+                _ => {
+                    salida.push(b'%');
+                    i += 1;
+                }
+            },
+            c => {
+                salida.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&salida).into_owned()
+}
+
 /// Un nombre de archivo simple, sin rutas.
 pub fn nombre_seguro(n: &str) -> bool {
     !n.is_empty()
@@ -93,6 +125,20 @@ pub fn bajar(url: &str, destino: &Path, total: u64, progreso: &mut dyn FnMut(u64
     }
     std::fs::rename(&temporal, destino)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descodifica_una_cadena_de_url() {
+        assert_eq!(descodificar_url("Pixel+3a"), "Pixel 3a");
+        assert_eq!(descodificar_url("%7B%22a%22%3A1%7D"), "{\"a\":1}");
+        // Un `%` suelto al final se queda tal cual, sin romper.
+        assert_eq!(descodificar_url("100%"), "100%");
+        assert_eq!(descodificar_url("a%2"), "a%2");
+    }
 }
 
 fn continuar(url: &str, temporal: &Path, previo: u64, total: u64, progreso: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
