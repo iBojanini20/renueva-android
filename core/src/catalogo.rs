@@ -24,6 +24,10 @@ pub trait Fuente: Send + Sync {
     fn indice(&self) -> Result<Option<String>> {
         Ok(None)
     }
+    /// Aplicaciones que Renueva instala en el celular, con su suma.
+    fn moviles(&self) -> Vec<crate::puente::Movil> {
+        crate::puente::oficiales()
+    }
 }
 
 pub struct Oficial;

@@ -86,13 +86,14 @@ Hace falta el **Android SDK** (API 34, build-tools 34.0.0, platform-tools) y un 
 - El `gradle-wrapper.jar` ya está incluido, así que `./gradlew assembleDebug` funciona directamente.
 
 > **Estado:** compila y las pruebas pasan sobre JDK 11 / AGP 7.4.2 / Gradle 7.6.4
-> (`assembleRelease` + `testDebugUnitTest`, 16 pruebas en verde). El 2026-12-29 se probó con Shizuku en un Galaxy A20 (Android 10) y un Galaxy S23 (Android 15).
+> (`assembleRelease` + `testDebugUnitTest`, 17 pruebas en verde). El 2026-12-29 se probó con Shizuku en un Galaxy A20 (Android 10) y un Galaxy S23 (Android 15).
 
 ## Cómo se usa en el celular
 
 1. Instala **Shizuku** (Google Play o F-Droid) y actívalo:
    - **Sin root:** con *Depuración inalámbrica* (Opciones de desarrollo, Android 11+) o conectándolo
-     una vez al PC con adb.
+     al PC y pulsando «Llevar Renueva al celular» en Renueva, que también instala las dos apps.
+     Se apaga al reiniciar el celular: hay que repetirlo.
    - **Con root:** Shizuku se inicia con un toque.
 2. Abre **Renueva Aligerar** y, cuando lo pida, concédele el permiso en la ventana de Shizuku.
    (Si tu celular tiene root, puedes activar «Usar root» y saltarte Shizuku.)

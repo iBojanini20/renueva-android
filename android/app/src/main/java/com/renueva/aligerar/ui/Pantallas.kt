@@ -177,9 +177,9 @@ private fun TarjetaActivar(estado: EstadoUi, vm: AligerarViewModel) {
                 Disponibilidad.NO_ACTIVO -> {
                     Text("Shizuku no está iniciado", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Abre la app Shizuku y pulsa «Iniciar». En celulares sin root se inicia con " +
-                            "«Depuración inalámbrica» desde Opciones de desarrollo, o conectándolo una " +
-                            "vez al PC. Cuando diga que está funcionando, vuelve aquí.",
+                        "Se apaga cada vez que reinicias el celular. Para volver a iniciarlo, conéctalo al PC y en " +
+                            "Renueva pulsa «Llevar Renueva al celular». Sin PC, desde Android 11 puedes abrir " +
+                            "Shizuku y usar la depuración inalámbrica.",
                     )
                 }
                 Disponibilidad.SIN_PERMISO -> {

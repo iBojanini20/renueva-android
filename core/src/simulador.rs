@@ -5,6 +5,7 @@ use crate::catalogo::Fuente;
 use crate::dispositivo::Modo;
 use crate::error::{Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
+use crate::puente::{Movil, SHIZUKU};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,6 +51,12 @@ pub struct Celular {
     pub abiertas: Vec<String>,
     /// Carpetas copiadas al computador.
     pub copiadas: Vec<String>,
+    /// Aplicaciones de Renueva instaladas: versión y suma de su archivo.
+    pub moviles: BTreeMap<String, (u64, String)>,
+    pub shizuku: bool,
+    pub sdk: u32,
+    /// Lo que responde el celular si se niega a instalar.
+    pub rechazo: Option<&'static str>,
     temporales_kb: u64,
 }
 
@@ -114,6 +121,16 @@ const HOY_SIM: &str = "2026-12-29";
 const ZIP: &str = "lineage-22.2-20261226-nightly-sargo-signed.zip";
 const BASE_MICROG: &str = "lineage-22.2-20261114-microG-sargo";
 
+fn moviles() -> Vec<Movil> {
+    crate::puente::oficiales()
+        .into_iter()
+        .map(|m| {
+            let d = contenido(m.archivo);
+            Movil { url: format!("{HOST}{}", m.archivo), bytes: d.len() as u64, sha256: format!("{:x}", Sha256::digest(&d)), ..m }
+        })
+        .collect()
+}
+
 /// Un ZIP con la misma forma que uno real: a quién va dirigido y qué particiones escribe.
 pub fn zip_propio(codigo: &str, particiones: &[&str]) -> Vec<u8> {
     let mut manifiesto = Vec::new();
@@ -160,6 +177,10 @@ impl Simulador {
                 ajustes: [("window_animation_scale", "1.0"), ("package_verifier_user_consent", "1")].map(|(k, v)| (k.to_string(), v.to_string())).into(),
                 abiertas: vec![],
                 copiadas: vec![],
+                moviles: BTreeMap::new(),
+                shizuku: false,
+                sdk: 31,
+                rechazo: None,
                 temporales_kb: 1_400_000,
             })),
             pausa,
@@ -271,6 +292,39 @@ impl Herramientas for Simulador {
             (Programa::Adb, ["shell", "am", "start", "-a", accion, ..]) => {
                 c.abiertas.push(args[4..].join(" "));
                 bien(&format!("Starting: Intent {{ act={accion} }}\n"))
+            }
+            (Programa::Adb, ["shell", "getprop", "ro.build.version.sdk"]) => bien(&format!("{}\n", c.sdk)),
+            (Programa::Adb, ["shell", "pm", "path", "--user", "0", p]) => {
+                if c.moviles.contains_key(*p) { bien(&format!("package:/data/app/{p}-x1==/base.apk\n")) } else { mal("") }
+            }
+            (Programa::Adb, ["shell", "pm", "list", "packages", "-i", "--user", "0", p]) => bien(&format!("package:{p}  installer=null\n")),
+            (Programa::Adb, ["shell", "dumpsys", "package", p]) if c.moviles.contains_key(*p) => bien(&format!("    versionCode={} minSdk=26\n", c.moviles[*p].0)),
+            (Programa::Adb, ["install", "-r", ruta]) => {
+                if let Some(r) = c.rechazo {
+                    return mal(r);
+                }
+                let resumen = format!("{:x}", Sha256::digest(std::fs::read(ruta)?));
+                let Some(m) = moviles().into_iter().find(|m| m.sha256 == resumen) else { return mal("Failure [INSTALL_PARSE_FAILED_NOT_APK]") };
+                c.escrituras.push(format!("install {}", m.paquete));
+                c.moviles.insert(m.paquete.into(), (m.codigo, resumen));
+                drop(c);
+                std::thread::sleep(self.pausa * 10);
+                bien("Performing Streamed Install\nSuccess")
+            }
+            (Programa::Adb, ["shell", "sha256sum", ruta]) => match c.moviles.iter().find(|(p, _)| ruta.contains(p.as_str())) {
+                Some((_, (_, s))) => bien(&format!("{s}  {ruta}\n")),
+                None => mal("sha256sum: No such file or directory"),
+            },
+            (Programa::Adb, ["shell", "ls", ruta]) if ruta.starts_with("/data/app/") => bien("arm64\n"),
+            (Programa::Adb, ["shell", ruta]) if ruta.ends_with("/lib/arm64/libshizuku.so") && c.moviles.contains_key(SHIZUKU) => {
+                c.escrituras.push("shizuku".into());
+                c.shizuku = true;
+                bien("info: shizuku_starter exit with 0")
+            }
+            (Programa::Adb, ["shell", "ps", "-A"]) => bien(if c.shizuku { "shell 1 1 0 0 0 0 S shizuku_server\n" } else { "root 1 0 0 0 0 0 S init\n" }),
+            (Programa::Adb, ["shell", "am", "start", "-n", comp]) => {
+                c.abiertas.push(comp.to_string());
+                bien("Starting: Intent\n")
             }
             (Programa::Adb, ["shell", "cat", "/proc/meminfo"]) => bien("MemTotal:        2806464 kB\n"),
             (Programa::Adb, ["shell", "df", "-k", "/data"]) => bien(&format!(
@@ -466,6 +520,10 @@ impl Fuente for Simulador {
             })
             .to_string(),
         ))
+    }
+
+    fn moviles(&self) -> Vec<Movil> {
+        moviles()
     }
 
     fn versiones(&self, _: &str) -> Result<Option<String>> {

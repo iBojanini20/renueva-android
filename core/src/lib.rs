@@ -8,6 +8,7 @@ pub mod error;
 pub mod herramientas;
 pub mod ligero;
 pub mod propio;
+pub mod puente;
 pub mod red;
 pub mod salud;
 pub mod sesion;

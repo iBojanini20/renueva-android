@@ -10,6 +10,7 @@ use crate::error::{aviso, Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
 use crate::ligero::{self, Analisis, Informe, Registro};
 use crate::propio::{self, Examen};
+use crate::puente::{self, AppMovil, Movil, Puente};
 use crate::salud::{self, Pantalla, Poder, Salud};
 use crate::sistemas::{self, Busqueda, Opcion};
 use serde::{Deserialize, Serialize};
@@ -1302,6 +1303,144 @@ impl Sesion {
         }
         progreso("Listo", total, total);
         Ok(salida)
+    }
+}
+
+// --- Llevar Renueva al celular ----------------------------------------------------------
+
+impl Sesion {
+    /// Dónde está instalada una aplicación y su versión. `None` si no está.
+    fn instalada(&self, serie: &str, paquete: &str) -> Result<Option<(String, u64)>> {
+        let ruta = self.shell(serie, &["pm", "path", "--user", "0", paquete])?;
+        if !ruta.texto.contains("package:") {
+            return Ok(None);
+        }
+        let version = puente::codigo_version(&self.shell(serie, &["dumpsys", "package", paquete])?.texto);
+        match version {
+            Some(v) => Ok(Some((ruta.texto, v))),
+            None => aviso("No se pudo leer qué versión tiene instalada el celular."),
+        }
+    }
+
+    fn vino_de_google_play(&self, serie: &str, paquete: &str) -> Result<bool> {
+        let t = self.shell(serie, &["pm", "list", "packages", "-i", "--user", "0", paquete])?.texto;
+        Ok(salud::instaladores(&t).get(paquete).is_some_and(|i| i == "com.android.vending"))
+    }
+
+    fn situacion(&self, serie: &str, m: &Movil) -> Result<puente::Situacion> {
+        Ok(match self.instalada(serie, m.paquete)? {
+            None => puente::Situacion::Falta,
+            // Las de Google Play se actualizan solas: no se reemplazan.
+            Some((_, v)) if v < m.codigo && !self.vino_de_google_play(serie, m.paquete)? => puente::Situacion::Vieja,
+            Some(_) => puente::Situacion::AlDia,
+        })
+    }
+
+    fn shizuku_activo(&self, serie: &str) -> Result<bool> {
+        Ok(self.shell(serie, &["ps", "-A"])?.texto.contains("shizuku_server"))
+    }
+
+    fn leer_puente(&self, serie: &str) -> Result<Puente> {
+        let sdk = self.shell(serie, &["getprop", "ro.build.version.sdk"])?.texto.trim().parse::<u32>();
+        let Ok(sdk) = sdk else { return aviso("No se pudo leer la versión de Android del celular.") };
+        let mut apps = Vec::new();
+        for m in self.fuente.moviles() {
+            apps.push(AppMovil { nombre: m.nombre, version: m.version, bytes: m.bytes, situacion: self.situacion(serie, &m)? });
+        }
+        Ok(Puente { sirve: sdk >= puente::ANDROID_MINIMO, apps, activo: self.shizuku_activo(serie)? })
+    }
+
+    /// Mira qué falta para usar Renueva sin computador. Solo lee.
+    pub fn puente(&self) -> Result<Puente> {
+        let _t = self.turno()?;
+        let serie = self.encendido()?.serie;
+        self.leer_puente(&serie)
+    }
+
+    /// Instala lo que falte, enciende Shizuku y abre Renueva Aligerar. No desinstala nada ni
+    /// concede permisos: esos los acepta la persona en su celular.
+    pub fn llevar_al_celular(&self, progreso: Progreso) -> Result<Puente> {
+        let _t = self.turno()?;
+        self.cancelar.store(false, Ordering::SeqCst);
+        let serie = self.encendido()?.serie;
+        if self.conexiones()?.len() != 1 {
+            return aviso("Hay más de un celular conectado. Deja solo el que quieres preparar.");
+        }
+        if !self.leer_puente(&serie)?.sirve {
+            return aviso("Renueva Aligerar necesita Android 8 o más nuevo. Puedes aligerar este celular desde el computador.");
+        }
+        let mut faltan = Vec::new();
+        for m in self.fuente.moviles() {
+            if self.situacion(&serie, &m)? != puente::Situacion::AlDia {
+                faltan.push(m);
+            }
+        }
+        // Primero se baja y se comprueba todo; después se toca el celular.
+        for m in &faltan {
+            self.bajar_movil(m, progreso)?;
+        }
+        for (i, m) in faltan.iter().enumerate() {
+            progreso(&format!("Instalando {}", m.nombre), i as u64, faltan.len() as u64);
+            let ruta = self.ruta(m.archivo);
+            if suma(&ruta)? != m.sha256 {
+                return aviso("El archivo cambió después de descargarlo. Vuelve a intentarlo.");
+            }
+            let s = self.dirigida(Programa::Adb, &serie, &["install", "-r", &ruta.to_string_lossy()], GRABAR)?;
+            if !s.ok || s.texto.contains("Failure") {
+                return aviso(format!("{}: {}", m.nombre, puente::motivo(&s.texto)));
+            }
+        }
+        progreso("Encendiendo Shizuku", 0, 1);
+        self.encender_shizuku(&serie)?;
+        // Si no se abre sola, la persona la abre desde el menú: no es un fallo.
+        self.shell(&serie, &["am", "start", "-n", &format!("{}/.MainActivity", puente::ALIGERAR)])?;
+        progreso("Listo", 1, 1);
+        self.leer_puente(&serie)
+    }
+
+    fn bajar_movil(&self, m: &Movil, progreso: Progreso) -> Result<()> {
+        std::fs::create_dir_all(self.carpeta.join("descargas"))?;
+        let ruta = self.ruta(m.archivo);
+        if ruta.is_file() && suma(&ruta)? == m.sha256 {
+            return Ok(());
+        }
+        let texto = format!("Descargando {}", m.nombre);
+        self.fuente.bajar(&m.url, &ruta, m.bytes, &mut |h, t| {
+            progreso(&texto, h, t);
+            !self.cancelar.load(Ordering::SeqCst)
+        })?;
+        if suma(&ruta)? != m.sha256 {
+            std::fs::remove_file(&ruta)?;
+            return aviso(format!("{} llegó dañado y se descartó. Vuelve a intentarlo. No se ha tocado el celular.", m.nombre));
+        }
+        Ok(())
+    }
+
+    /// Ejecuta el arranque de Shizuku, que recibe los permisos del computador (adb). Por eso solo
+    /// se hace con el archivo oficial comprobado o con el que instaló Google Play.
+    fn encender_shizuku(&self, serie: &str) -> Result<()> {
+        if self.shizuku_activo(serie)? {
+            return Ok(());
+        }
+        const A_MANO: &str = "No se pudo encender Shizuku desde el computador. Abre Shizuku en el celular y sigue sus pasos.";
+        let Some((ruta, _)) = self.instalada(serie, puente::SHIZUKU)? else { return aviso(A_MANO) };
+        let Some(carpeta) = puente::carpeta(&ruta) else { return aviso(A_MANO) };
+        let resumen = self.shell(serie, &["sha256sum", &format!("{carpeta}/base.apk")])?.texto;
+        let oficial = self.fuente.moviles().iter().any(|m| m.paquete == puente::SHIZUKU && resumen.split_whitespace().next() == Some(m.sha256.as_str()));
+        if !oficial && !self.vino_de_google_play(serie, puente::SHIZUKU)? {
+            return aviso("El Shizuku de este celular no es el oficial que Renueva conoce, así que no se encendió. Si lo instalaste tú, ábrelo en el celular y enciéndelo allí.");
+        }
+        let lib = self.shell(serie, &["ls", &format!("{carpeta}/lib")])?;
+        let Some(abi) = puente::procesador(&lib.texto).filter(|_| lib.ok) else { return aviso(A_MANO) };
+        self.shell(serie, &[&format!("{carpeta}/lib/{abi}/libshizuku.so")])?;
+        // Lo que cuenta es que el servicio siga vivo, no lo que diga el arranque.
+        for _ in 0..10 {
+            if self.shizuku_activo(serie)? {
+                return Ok(());
+            }
+            std::thread::sleep(self.espera);
+        }
+        aviso(A_MANO)
     }
 }
 
