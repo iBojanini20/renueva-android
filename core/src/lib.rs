@@ -2,6 +2,7 @@
 
 pub mod catalogo;
 pub mod dispositivo;
+pub mod drivers;
 pub mod error;
 pub mod herramientas;
 pub mod ligero;

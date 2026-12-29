@@ -182,6 +182,13 @@ impl Simulador {
 }
 
 impl Herramientas for Simulador {
+    fn aparatos_usb(&self) -> Result<String> {
+        Ok(match self.ver().modo {
+            Modo::Fastboot => "OK\tAndroid Bootloader Interface\n".into(),
+            _ => "OK\tSAMSUNG Android ADB Interface\n".into(),
+        })
+    }
+
     fn ejecutar(&self, programa: Programa, args: &[&str], _: Option<Duration>, linea: &mut dyn FnMut(&str)) -> Result<Salida> {
         let bien = |t: &str| Ok(Salida { ok: true, texto: t.into() });
         let mal = |t: &str| Ok(Salida { ok: false, texto: t.into() });
@@ -249,6 +256,17 @@ impl Herramientas for Simulador {
             (Programa::Adb, ["shell", "settings", "delete", "global", k]) => {
                 c.ajustes.remove(*k);
                 bien("Deleted 1 rows")
+            }
+            (Programa::Adb, ["shell", "dumpsys", "package", p]) => {
+                let estado = if c.optimizadas.contains(*p) { "speed" } else { "verify" };
+                bien(&format!("Dexopt state:\n  [{p}]\n    arm64: [status={estado}] [reason=cmdline]\n"))
+            }
+            (Programa::Adb, ["shell", "cmd", "package", "resolve-activity", "--brief", p]) => bien(&format!("{p}\n{p}/.Main\n")),
+            (Programa::Adb, ["shell", "am", "force-stop", _]) => bien(""),
+            (Programa::Adb, ["shell", "am", "start", "-W", "-S", "-n", comp]) => {
+                let pkg = comp.split('/').next().unwrap_or("");
+                let ms = if c.optimizadas.contains(pkg) { 300 } else { 460 };
+                bien(&format!("Status: ok\nTotalTime: {ms}\n"))
             }
             (Programa::Adb, ["shell", "ls", ..]) => bien(""),
             (Programa::Adb, ["pull", ..]) => {

@@ -5,6 +5,7 @@
 
 use crate::catalogo::{self, Archivo, Compatibilidad, Desbloqueo, EntradaRecovery, Ficha, Fuente, Nivel, Version};
 use crate::dispositivo::{self as disp, Conexion, Dispositivo, Modo};
+use crate::drivers::{self, Diagnostico};
 use crate::error::{aviso, Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
 use crate::ligero::{self, Analisis, Informe, Registro};
@@ -111,6 +112,16 @@ pub enum FinInstalacion {
 }
 
 pub type Progreso<'a> = &'a mut dyn FnMut(&str, u64, u64);
+
+/// Resultado de probar una app del núcleo después de optimizar.
+#[derive(Debug, Clone, Serialize)]
+pub struct PruebaApp {
+    pub nombre: String,
+    /// Milisegundos que tarda en abrir; `None` si no se pudo medir.
+    pub ms: Option<u64>,
+    /// Está compilada en modo rápido.
+    pub optimizada: bool,
+}
 
 pub struct Sesion {
     h: Box<dyn Herramientas>,
@@ -265,6 +276,17 @@ impl Sesion {
                 Ok(Deteccion { situacion: Situacion::Listo, dispositivo: Some(d), reanudar: sigue })
             }
         }
+    }
+
+    /// Diagnóstico de la conexión USB: qué ven adb y fastboot, y qué ve Windows, para guiar los controladores.
+    pub fn diagnostico_usb(&self) -> Result<Diagnostico> {
+        let _t = self.turno()?;
+        let c = self.conexiones()?;
+        let adb_ok = c.iter().any(|x| matches!(x.modo, Modo::Android | Modo::Recovery | Modo::Sideload));
+        let fastboot_ok = c.iter().any(|x| x.modo == Modo::Fastboot);
+        let no_autorizado = c.iter().any(|x| x.modo == Modo::NoAutorizado);
+        let aparatos = drivers::leer_aparatos(&self.h.aparatos_usb()?);
+        Ok(drivers::diagnosticar(adb_ok, no_autorizado, fastboot_ok, aparatos))
     }
 
     fn leer(&self, serie: &str) -> Result<Dispositivo> {
@@ -796,7 +818,27 @@ impl Sesion {
         let nueva = ruta.with_extension("nuevo");
         std::fs::write(&nueva, datos)?;
         std::fs::rename(nueva, ruta)?;
+        // Además, una hoja de recuperación legible junto al registro (no bloquea si falla).
+        let _ = std::fs::write(self.ruta_respaldo(serie), ligero::respaldo_texto(serie, r));
         Ok(())
+    }
+
+    fn ruta_respaldo(&self, serie: &str) -> PathBuf {
+        self.ruta_registro(serie).with_extension("txt")
+    }
+
+    /// Guarda en `destino` una hoja de recuperación legible: cómo deshacer «Aligerar» a mano.
+    pub fn exportar_respaldo(&self, destino: &Path) -> Result<PathBuf> {
+        let _t = self.turno()?;
+        let d = self.encendido()?;
+        let r = self.leer_registro(&d.serie)?;
+        if r.cambios() == 0 {
+            return aviso("Todavía no hay cambios de «Aligerar» que respaldar.");
+        }
+        std::fs::create_dir_all(destino)?;
+        let ruta = destino.join("respaldo-aligerar.txt");
+        std::fs::write(&ruta, ligero::respaldo_texto(&d.serie, &r))?;
+        Ok(ruta)
     }
 
     /// Paquetes instalados o, con `-d` y `-e`, solo los desactivados o activos.
@@ -954,6 +996,35 @@ impl Sesion {
         self.guardar_registro(&d.serie, &registro)?;
         progreso("Listo", total, total);
         Ok(informe)
+    }
+
+    /// Abre las apps del núcleo para medir su arranque y confirma que están en modo rápido.
+    pub fn probar_optimizacion(&self, progreso: Progreso) -> Result<Vec<PruebaApp>> {
+        let _t = self.turno()?;
+        let d = self.encendido()?;
+        let activos = self.paquetes(&d.serie, "-e")?;
+        let nucleo: Vec<String> = activos.into_iter().filter(|p| ligero::es_nucleo(p)).take(8).collect();
+        let total = nucleo.len() as u64;
+        let mut salida = Vec::new();
+        for (i, p) in nucleo.iter().enumerate() {
+            let nombre = ligero::rol(p).unwrap_or("App del sistema");
+            progreso(nombre, i as u64, total);
+            let dump = self.shell_con(&d.serie, &["dumpsys", "package", p], Some(Duration::from_secs(30)))?;
+            let optimizada = dump.texto.contains("status=speed");
+            let comp = self.shell(&d.serie, &["cmd", "package", "resolve-activity", "--brief", p])?.texto;
+            let comp = comp.lines().rev().map(str::trim).find(|l| l.contains('/')).map(str::to_owned);
+            let ms = match comp {
+                Some(c) => {
+                    self.shell(&d.serie, &["am", "force-stop", p])?;
+                    let s = self.shell_con(&d.serie, &["am", "start", "-W", "-S", "-n", &c], Some(Duration::from_secs(30)))?;
+                    s.texto.lines().find_map(|l| l.trim().strip_prefix("TotalTime:")?.trim().parse().ok())
+                }
+                None => None,
+            };
+            salida.push(PruebaApp { nombre: nombre.into(), ms, optimizada });
+        }
+        progreso("Listo", total, total);
+        Ok(salida)
     }
 }
 

@@ -43,6 +43,13 @@ pub trait Herramientas: Send + Sync {
         limite: Option<Duration>,
         linea: &mut dyn FnMut(&str),
     ) -> Result<Salida>;
+
+    /// Dispositivos USB que ve Windows, para diagnosticar los controladores.
+    /// Una línea por dispositivo: el estado y el nombre, separados por un tabulador.
+    /// Vacío cuando no se puede averiguar (por ejemplo, fuera de Windows).
+    fn aparatos_usb(&self) -> Result<String> {
+        Ok(String::new())
+    }
 }
 
 pub struct Reales {
@@ -164,6 +171,33 @@ impl Herramientas for Reales {
         };
         Ok(Salida { ok: estado.success(), texto })
     }
+
+    #[cfg(windows)]
+    fn aparatos_usb(&self) -> Result<String> {
+        let guion = "Get-PnpDevice -PresentOnly | Where-Object { $_.FriendlyName -match 'Android|ADB|Bootloader|Fastboot|Samsung|Pixel|Nexus|Motorola|Xiaomi|OnePlus|Mobile' -or ($_.Class -eq 'USB' -and $_.Status -ne 'OK') } | ForEach-Object { $_.Status + [char]9 + $_.FriendlyName }";
+        let utf16: Vec<u8> = guion.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let salida = comando(Path::new("powershell"))
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &base64(&utf16)])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| Error::Programa { programa: "powershell".into(), detalle: e.to_string() })?;
+        Ok(String::from_utf8_lossy(&salida.stdout).into_owned())
+    }
+}
+
+/// Base64 estándar, para pasarle el guion a PowerShell con -EncodedCommand sin problemas de comillas.
+#[cfg(windows)]
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::new();
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        s.push(T[(n >> 18 & 63) as usize] as char);
+        s.push(T[(n >> 12 & 63) as usize] as char);
+        s.push(if c.len() > 1 { T[(n >> 6 & 63) as usize] as char } else { '=' });
+        s.push(if c.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
+    }
+    s
 }
 
 // --- Descarga de las herramientas oficiales de Google ---------------------------------

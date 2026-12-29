@@ -2,16 +2,28 @@
 
 ## Estado
 
-Versión 0.1: los 6 pasos funcionan en simulación. La detección y «Aligerar» ya
-se usaron con un celular real; **falta una instalación real.**
+Versión 0.1, **publicada en GitHub con ejecutable descargable**. Los 6 pasos funcionan en simulación; la
+detección y «Aligerar» ya se usaron con un celular real. **Falta probar una instalación real.**
 El 27 de diciembre de 2026, 155 de las 812 fichas de LineageOS permitían la instalación automática.
 
-## Siguiente
+## Plan de la semana (desde el 28 de diciembre de 2026)
 
-1. Comprobar en el Galaxy A20 (SM-A205U) que «Deshacer los cambios» lo deja igual.
-2. Conseguir un celular compatible y probar los pasos 1 a 4, que no borran nada.
-3. Traducir las instrucciones de botones de cada modelo, que llegan en inglés.
-4. Hacer la primera instalación completa en un celular que se pueda arriesgar.
+Lo que de verdad funciona hoy es «Aligerar»; la instalación falta probarla en un celular real. El plan
+mejora primero lo seguro y prepara esa prueba real.
+
+1. **(hoy) Ampliar «Aligerar»** — más paquetes de relleno en la lista cerrada (`ligero::APPS`), cada uno
+   con su función, tomando UAD como referencia. Mantener «recomendada» (seguro) y «opcional» (tú decides).
+2. **Asistente de controladores USB (Windows)** — comprobar si el celular se reconoce y guiar la
+   instalación de los Google USB Drivers; en modo fastboot, explicar Zadig. Es la mayor fricción.
+3. **Robustez ante interrupciones** — guías claras de recuperación si se corta un paso, y exportar el
+   estado previo de «Aligerar» en un `.txt` legible, además del `.json`.
+4. **Buscar el celular por modelo sin conectarlo** — que la persona sepa antes si su celular sirve y qué
+   sistemas tiene.
+5. **Traducir las instrucciones de botones** de cada modelo (llegan en inglés de la wiki).
+6. **Preparar la prueba en hardware real** — elegir un celular compatible que se pueda arriesgar y una
+   lista de comprobación del flujo completo (adb → fastboot → recovery → sideload). Es el objetivo.
+7. **Multiplataforma y pulido** — evaluar Linux/macOS (adb/fastboot y rutas), mover `PLAN.md` a `docs/`,
+   repasar la documentación y publicar la versión v0.2.0.
 
 ## Después
 
@@ -23,10 +35,8 @@ El 27 de diciembre de 2026, 155 de las 812 fichas de LineageOS permitían la ins
 - Admitir modelos que necesitan `copy-partitions`; comprobar cuántos suma.
 - Admitir Samsung, que usa otro método.
 - Ofrecer las aplicaciones de Google antes del primer arranque.
-- Ayuda con los controladores USB de Windows.
-- Buscar un modelo por nombre sin conectarlo.
-- Ejecutable para descargar, generado por GitHub (el local contiene rutas de este equipo), y luego
-  instalador, firma y actualizaciones. Esperar a que «Aligerar» funcione en un celular real.
+- Instalador firmado y actualizaciones automáticas (hoy ya hay ejecutable descargable en Releases).
+- Niveles de riesgo avanzados en «Aligerar» (estilo UAD), para quien quiera ir más allá de lo seguro.
 
 ## Sin comprobar
 
@@ -53,6 +63,10 @@ El 27 de diciembre de 2026, 155 de las 812 fichas de LineageOS permitían la ins
 
 ## Diario
 
+- **2026-12-28:** día 3 — hoja de recuperación de «Aligerar»: un `.txt` legible (junto al registro y exportable a Documentos) con los comandos adb para deshacerlo a mano, aunque Renueva no esté.
+- **2026-12-28:** día 2 — asistente de controladores USB: diagnostica qué ve Windows (`Get-PnpDevice`) y guía con los controladores de Google, el Administrador de dispositivos y Zadig para fastboot.
+- **2026-12-28:** plan de la semana en marcha; lista de «Aligerar» ampliada con más paquetes conocidos.
+- **2026-12-28:** botón «Hacer prueba de velocidad» tras optimizar: mide el arranque de las apps del núcleo y confirma el modo rápido.
 - **2026-12-28:** «Optimizar» ahora se enfoca en el núcleo del sistema (`ligero::NUCLEO`): mucho más rápido.
 - **2026-12-28:** medido en el A20: «Optimizar» baja el arranque ~21 % (ver `docs/mediciones.md`). Pantalla de terminal en las operaciones largas.
 - **2026-12-27:** idea, alcance y versión 0.1 con motor, interfaz, simulador y pruebas.

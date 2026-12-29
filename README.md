@@ -1,10 +1,11 @@
 # Renueva
 
-App de Windows que guía paso a paso para instalar LineageOS en celulares Android viejos.
-Está hecha con Rust y Tauri, y toda la interfaz está en español.
+App de Windows que le da vida nueva a un celular Android viejo: lo guía paso a paso para instalar
+LineageOS u otro sistema, o para **aligerarlo** sin cambiarlo. Hecha con Rust y Tauri, toda en español.
 
-> **Experimental.** Por ahora solo se ha probado con el simulador, no con celulares reales.
-> Instalar un sistema borra el celular y puede dejarlo inservible. Úsala bajo tu responsabilidad.
+> **Experimental.** «Aligerar» ya se probó en un celular real (un Galaxy A20); la **instalación** de
+> sistemas, por ahora, solo en el simulador. Instalar borra el celular y puede dejarlo inservible.
+> Úsala bajo tu responsabilidad.
 
 ![Pantalla de inicio de Renueva](docs/inicio.png)
 
@@ -29,8 +30,28 @@ Además de LineageOS:
 También puede **aligerar** un celular sin cambiarle el sistema, sirva o no para LineageOS: desactiva
 aplicaciones de relleno, agiliza animaciones, vacía archivos temporales y optimiza el
 núcleo del sistema (arranque, pantalla, teléfono…) para que vaya más ágil, con opción de deshacer.
+Al terminar puedes **comprobar la mejora** con una prueba que mide el arranque de tus apps (ver
+[mediciones reales en un Galaxy A20](docs/mediciones.md)).
 
 Incluye una simulación para recorrer todo sin conectar un celular.
+
+## Capturas
+
+**Elige qué sistema instalar** — LineageOS, LineageOS con microG, u otro para tu modelo:
+
+![Pantalla de compatibilidad con la lista de sistemas](docs/sistemas.png)
+
+**Aligerar** — desactiva aplicaciones de relleno, agiliza y optimiza, todo reversible:
+
+![Pantalla de aligerar](docs/aligerar.png)
+
+**Comprueba la mejora** — mide cuánto tardan en abrir tus apps principales:
+
+![Prueba de velocidad](docs/prueba.png)
+
+Mientras trabaja, la pantalla del celular imita un terminal:
+
+![Descarga con la pantalla tipo terminal](docs/descarga.png)
 
 ## Ayuda a probarla
 
@@ -39,7 +60,7 @@ La [guía para colaborar](CONTRIBUTING.md) explica por dónde empezar.
 
 ## Usarla y desarrollarla
 
-Todavía no hay un ejecutable para descargar: hay que compilarla. Necesita Rust y las Build Tools de C++ de Microsoft. El recorrido automático usa además Node.
+Descarga **Renueva.exe** desde la [página de versiones](https://github.com/iBojanini20/renueva-android/releases) y ábrelo; necesita Windows 10 u 11 (con WebView2, que ya viene incluido). Para compilarla tú mismo hacen falta Rust y las Build Tools de C++ de Microsoft; el recorrido automático usa además Node.
 
 ```powershell
 cargo run -p renueva

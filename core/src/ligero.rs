@@ -41,6 +41,11 @@ pub const APPS: &[App] = &[
     rec("com.aura.oobe.samsung", "AppCloud (Samsung)", "Recomienda e instala aplicaciones."),
     rec("com.netflix.partner.activation", "Activador de Netflix", "Solo sirve para promocionar Netflix."),
     rec("com.google.android.feedback", "Comentarios a Google", "Envía informes de errores."),
+    rec("com.samsung.android.rubin.app", "Servicio de personalización", "Recoge datos de uso para personalizar sugerencias y anuncios."),
+    rec("com.dti.att", "DT Ignite (AT&T)", "Instala aplicaciones publicitarias del operador."),
+    rec("com.dti.cricket", "DT Ignite (Cricket)", "Instala aplicaciones publicitarias del operador."),
+    rec("com.ironsource.appcloud.oobe.samsung", "AppCloud (configuración)", "Ofrece aplicaciones al configurar el celular."),
+    rec("com.google.android.printservice.recommendation", "Sugerencias de impresión", "Recomienda servicios de impresión en la nube."),
     opc("com.facebook.katana", "Facebook", "La aplicación de Facebook."),
     opc("com.samsung.android.bixby.agent", "Bixby", "El asistente de voz de Samsung."),
     opc("com.samsung.android.bixby.wakeup", "Activación de Bixby", "Escucha para abrir Bixby con la voz."),
@@ -63,6 +68,14 @@ pub const APPS: &[App] = &[
     opc("com.att.dh", "Device Help (AT&T)", "Ayuda del operador AT&T."),
     opc("com.att.myWireless", "myAT&T", "Tu cuenta de AT&T."),
     opc("com.vzw.hss.myverizon", "My Verizon", "Tu cuenta de Verizon."),
+    opc("com.sec.android.app.sbrowser", "Samsung Internet", "El navegador de Samsung. Puedes usar Chrome en su lugar."),
+    opc("com.samsung.android.app.notes", "Samsung Notes", "La aplicación de notas de Samsung."),
+    opc("com.samsung.android.scloud", "Samsung Cloud", "Copia de datos en la nube de Samsung. No la quites si guardas ahí tus cosas."),
+    opc("com.samsung.android.email.provider", "Correo de Samsung", "La aplicación de correo de Samsung. Puedes usar Gmail."),
+    opc("com.sec.android.app.samsungapps", "Galaxy Store", "La tienda de aplicaciones de Samsung."),
+    opc("com.samsung.android.game.gametools", "Herramientas de juego", "Barra de ajustes que aparece mientras juegas."),
+    opc("com.google.android.youtube", "YouTube", "La aplicación de YouTube."),
+    opc("com.google.android.apps.docs", "Google Drive", "Archivos en la nube de Google. No la quites si guardas ahí tus documentos."),
 ];
 
 pub fn app(paquete: &str) -> Option<&'static App> {
@@ -72,14 +85,22 @@ pub fn app(paquete: &str) -> Option<&'static App> {
 /// Partes del sistema que más se notan en el arranque y el uso diario. «Optimizar» recompila solo
 /// estas, para que tarde poco y mejore justo lo que la persona siente. Se busca por fragmento del
 /// nombre porque cambia según el fabricante; nunca desactiva nada, solo recompila.
-pub const NUCLEO: &[&str] = &[
-    "systemui", "launcher", "settings", "dialer", "incallui", "contacts",
-    "mms", "messaging", "inputmethod", "honeyboard", "camera", "gallery", "webview",
+pub const NUCLEO: &[(&str, &str)] = &[
+    ("systemui", "Interfaz del sistema"), ("launcher", "Pantalla de inicio"),
+    ("settings", "Ajustes"), ("dialer", "Teléfono"), ("incallui", "Teléfono"),
+    ("contacts", "Contactos"), ("mms", "Mensajes"), ("messaging", "Mensajes"),
+    ("inputmethod", "Teclado"), ("honeyboard", "Teclado"), ("camera", "Cámara"),
+    ("gallery", "Galería"), ("webview", "Navegador integrado"),
 ];
 
 /// ¿Vale la pena optimizar este paquete por su efecto en el rendimiento?
 pub fn es_nucleo(paquete: &str) -> bool {
-    NUCLEO.iter().any(|k| paquete.contains(k))
+    NUCLEO.iter().any(|(k, _)| paquete.contains(k))
+}
+
+/// Nombre entendible del componente del sistema al que pertenece el paquete.
+pub fn rol(paquete: &str) -> Option<&'static str> {
+    NUCLEO.iter().find(|(k, _)| paquete.contains(k)).map(|(_, n)| *n)
 }
 
 pub const ANIMACIONES: [&str; 3] = ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"];
@@ -123,6 +144,37 @@ impl Registro {
     }
 }
 
+/// Hoja de recuperación legible: qué cambió «Aligerar» y los comandos exactos para deshacerlo a mano,
+/// por si Renueva ya no está. Pensada para abrirse con el Bloc de notas.
+pub fn respaldo_texto(serie: &str, r: &Registro) -> String {
+    let mut s = String::new();
+    s.push_str("Hoja de recuperación de «Aligerar» (Renueva)\n");
+    s.push_str(&format!("Celular: {serie}\n"));
+    s.push_str("Guarda este archivo: te dice cómo dejar el celular como estaba, aunque Renueva ya no esté.\n");
+    if r.cambios() == 0 {
+        s.push_str("\nNo hay cambios que deshacer.\n");
+        return s;
+    }
+    if !r.desactivadas.is_empty() {
+        s.push_str("\nAplicaciones desactivadas. Para reactivarlas, conecta el celular por USB con la\n");
+        s.push_str("depuración activada y ejecuta cada línea con adb:\n\n");
+        for p in &r.desactivadas {
+            let nombre = app(p).map_or(p.as_str(), |a| a.nombre);
+            s.push_str(&format!("  {nombre} ({p})\n    adb shell pm enable --user 0 {p}\n"));
+        }
+    }
+    if !r.animaciones.is_empty() {
+        s.push_str("\nAnimaciones cambiadas. Para restaurarlas:\n\n");
+        for (clave, valor) in &r.animaciones {
+            match valor {
+                Some(v) => s.push_str(&format!("  {clave}: antes {v}\n    adb shell settings put global {clave} {v}\n")),
+                None => s.push_str(&format!("  {clave}: antes no tenía valor\n    adb shell settings delete global {clave}\n")),
+            }
+        }
+    }
+    s
+}
+
 pub fn paquetes(texto: &str) -> BTreeSet<String> {
     texto.lines().filter_map(|l| l.trim().strip_prefix("package:")).map(|p| p.trim().to_string()).collect()
 }
@@ -164,6 +216,19 @@ mod tests {
                 assert!(!a.paquete.contains(p), "{} es esencial", a.paquete);
             }
         }
+    }
+
+    #[test]
+    fn la_hoja_de_recuperacion_dice_como_restaurar() {
+        let mut r = Registro::default();
+        r.desactivadas.insert("com.facebook.system".into());
+        r.animaciones.insert("window_animation_scale".into(), Some("1.0".into()));
+        r.animaciones.insert("animator_duration_scale".into(), None);
+        let t = respaldo_texto("SERIE123", &r);
+        assert!(t.contains("adb shell pm enable --user 0 com.facebook.system"));
+        assert!(t.contains("Instalador de Facebook"));
+        assert!(t.contains("adb shell settings put global window_animation_scale 1.0"));
+        assert!(t.contains("adb shell settings delete global animator_duration_scale"));
     }
 
     #[test]
