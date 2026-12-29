@@ -239,9 +239,9 @@ pub fn parches(parche: Option<&str>, hoy: i64) -> Medida {
     if meses <= 6 {
         m(Luz::Verde, valor, "Recibe arreglos de seguridad.")
     } else if meses <= 18 {
-        m(Luz::Amarillo, valor, "Se está quedando atrás. Mira si hay una actualización pendiente.")
+        m(Luz::Amarillo, valor, "Se está quedando atrás. Mira si hay una actualización pendiente. Si tu celular dice que está actualizado, es que no hay nada más nuevo para él.")
     } else {
-        m(Luz::Rojo, valor, "Ya no recibe arreglos. Para el banco y las compras, usa mejor otro celular. Si hay un sistema nuevo para este modelo, lo devuelve al día.")
+        m(Luz::Rojo, valor, "Lleva demasiado sin arreglos: para el banco y las compras, usa mejor otro celular. Si al buscar actualizaciones te dice que está actualizado, significa que ya no hay nada más nuevo para él, no que esté protegido. Un sistema nuevo, si existe para tu modelo, lo pone al día.")
     }
 }
 
@@ -351,6 +351,7 @@ mod tests {
         let hoy = ligero::fecha_a_dia("2026-12-29").unwrap();
         let p = |f| parches(Some(f), hoy).luz;
         assert_eq!([p("2026-11-01"), p("2025-12-01"), p("2023-02-01")], [Luz::Verde, Luz::Amarillo, Luz::Rojo]);
+        assert!(parches(Some("2023-02-01"), hoy).consejo.contains("no que esté protegido"), "el celular dirá «actualizado» aunque lleve años sin arreglos");
         assert_eq!(parches(None, hoy).luz, Luz::SinDatos);
         assert_eq!(play_protect("1", "null").luz, Luz::Verde);
         assert_eq!(play_protect("-1", "1").luz, Luz::Rojo);
