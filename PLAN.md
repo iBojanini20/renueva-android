@@ -42,6 +42,7 @@ mejora primero lo seguro y prepara esa prueba real.
 
 - La descarga de un sistema completo (cerca de 1 GB); sí se probó reanudar un archivo pequeño.
 - Un ZIP propio en un celular real.
+- La lista de relleno en marcas que no sean Samsung, y la copia de WhatsApp con chats reales.
 - Todo lo que dependa de un celular real: controladores, tiempos y mensajes de cada fabricante.
 
 ## Celulares de prueba
@@ -63,6 +64,7 @@ mejora primero lo seguro y prepara esa prueba real.
 
 ## Diario
 
+- **2026-12-29:** arreglos en «Aligerar» y en la copia, comprobados en el A20. «Apps que no usas» ya no ofrece las que trabajan sin abrirse (accesibilidad, relojes, VPN, administradores, widgets…), ni las recién instaladas, ni las ya desactivadas. La copia al computador incluye WhatsApp y las grabaciones. La prueba de velocidad no confunde `speed-profile` con el modo rápido y mide solo apps que se pueden abrir. Lista de relleno ampliada a Xiaomi, Motorola, Oppo/Realme, Vivo, Tecno/Infinix y Huawei, con UAD como referencia y **sin probar en esos celulares**. Falta pasar esa lista a la app de Android.
 - **2026-12-29:** «Aligerar» ahora ofrece **desactivar las apps tuyas sin usar en 3 o 6 meses** (lee las estadísticas de uso de Android). Reversible y anotado, nunca borra; solo apps de terceros (revalidadas al aplicar) y nunca el teclado ni el lanzador actuales. La hoja de recuperación y «Deshacer» las incluyen.
 - **2026-12-29:** día 5 — instrucciones de botones de cada modelo **traducidas al español** (entrar en fastboot y en recuperación). Traductor propio por frases, sin servicios externos; cubre del todo ~87 % de los modelos y en el resto deja al menos las teclas en español. Se ven en el desbloqueo, la instalación y la nueva búsqueda por modelo.
 - **2026-12-29:** día 4 — buscar el celular por su nombre, modelo o código **sin conectarlo**: dice si Renueva puede instalarle un sistema y qué otros proyectos existen. La lista de modelos sale del índice oficial de la wiki de LineageOS (no es una lista propia); se consulta sola, aunque falten adb y fastboot.

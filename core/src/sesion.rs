@@ -617,17 +617,36 @@ impl Sesion {
         }
         std::fs::create_dir_all(destino)?;
         let destino = destino.to_string_lossy().into_owned();
-        let carpetas = ["DCIM", "Pictures", "Movies", "Documents", "Download", "Music"];
-        let mut copiadas = Vec::new();
-        for (i, c) in carpetas.iter().enumerate() {
-            progreso(c, i as u64, carpetas.len() as u64);
-            let ruta = format!("/sdcard/{c}");
-            if !self.dirigida(Programa::Adb, &d.serie, &["shell", "ls", "-d", &ruta], CORTO)?.ok {
+        let mut carpetas: Vec<(String, String)> = ["DCIM", "Pictures", "Movies", "Documents", "Download", "Music", "Recordings", "Voice Recorder"]
+            .iter()
+            .map(|c| (format!("/sdcard/{c}"), c.to_string()))
+            .collect();
+        // Hasta Android 10, WhatsApp guarda en la raíz; después, junto a las demás apps en Android/media.
+        carpetas.extend(["WhatsApp", "WhatsApp Business"].map(|c| (format!("/sdcard/{c}"), c.to_string())));
+        const MEDIA: &str = "/sdcard/Android/media";
+        let media = self.dirigida(Programa::Adb, &d.serie, &["shell", "ls", MEDIA], CORTO)?;
+        if media.ok {
+            for p in media.texto.lines().map(str::trim).filter(|p| crate::red::nombre_seguro(p)) {
+                let nombre = match p {
+                    "com.whatsapp" => "WhatsApp".into(),
+                    "com.whatsapp.w4b" => "WhatsApp Business".into(),
+                    _ => ligero::nombre_paquete(p),
+                };
+                carpetas.push((format!("{MEDIA}/{p}"), nombre));
+            }
+        }
+        let mut copiadas: Vec<String> = Vec::new();
+        for (i, (ruta, nombre)) in carpetas.iter().enumerate() {
+            progreso(nombre, i as u64, carpetas.len() as u64);
+            // El celular vuelve a separar la orden por espacios: la ruta va entre comillas.
+            if !self.dirigida(Programa::Adb, &d.serie, &["shell", "ls", "-d", &format!("'{ruta}'")], CORTO)?.ok {
                 continue;
             }
-            let s = self.dirigida(Programa::Adb, &d.serie, &["pull", "-a", &ruta, &destino], None)?;
-            Self::exigir_ok(s, &format!("La copia de {c} quedó incompleta."))?;
-            copiadas.push(c.to_string());
+            let s = self.dirigida(Programa::Adb, &d.serie, &["pull", "-a", ruta, &destino], None)?;
+            Self::exigir_ok(s, &format!("La copia de {nombre} quedó incompleta."))?;
+            if !copiadas.contains(nombre) {
+                copiadas.push(nombre.clone());
+            }
         }
         progreso("Listo", 1, 1);
         Ok(copiadas)
@@ -938,33 +957,56 @@ impl Sesion {
         ligero::fecha_a_dia(&s.texto).ok_or_else(|| Error::Formato("no se pudo leer la fecha del celular".into()))
     }
 
-    /// Apps que NUNCA se deben desactivar aunque no se usen: el teclado y el lanzador actuales.
-    fn criticos(&self, serie: &str) -> Result<BTreeSet<String>> {
+    /// Cuáles de `terceros` no se deben desactivar aunque nunca se abran, porque trabajan sin abrirse:
+    /// teclado, lanzador, accesibilidad, avisos (relojes), contraseñas, VPN, administradores del
+    /// celular, funciones asignadas (mensajes, teléfono…), widgets puestos y servicios en marcha.
+    /// Si algo de esto no se puede leer, falla: no se da por segura una app sin comprobarla.
+    fn protegidas(&self, serie: &str, terceros: &BTreeSet<String>) -> Result<BTreeSet<String>> {
+        const AJUSTES: [&str; 11] = [
+            "default_input_method",
+            "enabled_input_methods",
+            "enabled_accessibility_services",
+            "enabled_notification_listeners",
+            "autofill_service",
+            "credential_service",
+            "always_on_vpn_app",
+            "voice_interaction_service",
+            "assistant",
+            "sms_default_application",
+            "dialer_default_application",
+        ];
+        const FALLO: &str = "No se pudo comprobar qué aplicaciones están trabajando. No se cambió nada.";
         let mut s = BTreeSet::new();
-        let ime = self.shell(serie, &["settings", "get", "secure", "default_input_method"])?.texto;
-        if let Some(p) = ime.trim().split('/').next().filter(|p| !p.is_empty() && *p != "null") {
-            s.insert(p.to_string());
+        for clave in AJUSTES {
+            let t = Self::exigir_ok(self.shell(serie, &["settings", "get", "secure", clave])?, FALLO)?.texto;
+            s.extend(ligero::mencionadas(&t, terceros));
         }
-        let home = self
-            .shell(serie, &["cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.HOME", "-a", "android.intent.action.MAIN"])?
-            .texto;
-        if let Some(p) = home.lines().map(str::trim).rev().find(|l| l.contains('/')).and_then(|l| l.split('/').next()).filter(|p| !p.is_empty()) {
-            s.insert(p.to_string());
+        let leer = |args: &[&str]| -> Result<String> { Ok(Self::exigir_ok(self.shell(serie, args)?, FALLO)?.texto) };
+        s.extend(ligero::mencionadas(&leer(&["cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.HOME", "-a", "android.intent.action.MAIN"])?, terceros));
+        s.extend(ligero::mencionadas(&leer(&["dumpsys", "device_policy"])?, terceros));
+        s.extend(ligero::mencionadas(ligero::widgets_puestos(&leer(&["dumpsys", "appwidget"])?), terceros));
+        s.extend(ligero::en_marcha(&leer(&["dumpsys", "activity", "services"])?).intersection(terceros).cloned());
+        // Estos dos no existen en todas las versiones de Android.
+        for args in [&["dumpsys", "role"][..], &["cmd", "companiondevice", "list", "0"][..]] {
+            s.extend(ligero::mencionadas(&self.shell(serie, args)?.texto, terceros));
         }
         Ok(s)
     }
 
-    /// Apps tuyas (de terceros) sin abrir desde hace al menos 3 meses, o sin registro de uso.
-    /// Nunca incluye el teclado ni el lanzador actuales. Si el celular no da datos, lista vacía.
+    /// Apps tuyas (de terceros) sin abrir desde hace al menos 3 meses. Nunca incluye las que
+    /// trabajan sin abrirse. Si el celular no da datos, lista vacía.
     fn apps_sin_uso(&self, serie: &str) -> Result<Vec<ligero::SinUso>> {
-        let terceros = self.paquetes(serie, "-3")?;
+        // `-3` trae también las que ya están desactivadas: esas no hay que ofrecerlas.
+        let activas = self.paquetes(serie, "-e")?;
+        let terceros: BTreeSet<String> = self.paquetes(serie, "-3")?.intersection(&activas).cloned().collect();
         if terceros.is_empty() {
             return Ok(Vec::new());
         }
         let usos = ligero::ultimos_usos(&self.shell(serie, &["dumpsys", "usagestats"])?.texto);
+        let instaladas = ligero::instalaciones(&self.shell(serie, &["dumpsys", "package", "packages"])?.texto);
         let hoy = self.hoy_celular(serie)?;
-        let excluir = self.criticos(serie)?;
-        Ok(ligero::sin_uso(&terceros, &usos, hoy, ligero::TRES_MESES, &excluir))
+        let excluir = self.protegidas(serie, &terceros)?;
+        Ok(ligero::sin_uso(&terceros, &usos, &instaladas, hoy, ligero::TRES_MESES, &excluir))
     }
 
     pub fn analizar(&self) -> Result<Analisis> {
@@ -988,7 +1030,7 @@ impl Sesion {
 
     /// Desactiva las aplicaciones elegidas (sin borrarlas), agiliza animaciones y vacía cachés.
     /// `sin_uso` son apps tuyas (de terceros) que la persona marcó por no usarlas; se revalidan
-    /// aquí: solo se desactivan si siguen siendo de terceros y no son el teclado ni el lanzador.
+    /// aquí: solo se desactivan si siguen siendo de terceros y no están en `protegidas`.
     pub fn aligerar(&self, elegidas: &[String], sin_uso: &[String], animaciones: bool, caches: bool, optimizar: bool, progreso: Progreso) -> Result<Informe> {
         let _t = self.turno()?;
         let apps = elegidas
@@ -997,15 +1039,15 @@ impl Sesion {
             .collect::<Result<Vec<_>>>()?;
         let d = self.encendido()?;
         // Revalidación de seguridad de las apps sin uso: tienen que seguir siendo tuyas (de
-        // terceros) y no pueden ser el teclado ni el lanzador actuales. Lo que no cumpla se ignora.
+        // terceros) y no pueden estar trabajando sin abrirse. Lo que no cumpla se ignora.
         let sin_uso: Vec<String> = if sin_uso.is_empty() {
             Vec::new()
         } else {
             let terceros = self.paquetes(&d.serie, "-3")?;
-            let criticos = self.criticos(&d.serie)?;
+            let protegidas = self.protegidas(&d.serie, &terceros)?;
             sin_uso
                 .iter()
-                .filter(|p| crate::red::nombre_seguro(p) && terceros.contains(p.as_str()) && !criticos.contains(p.as_str()) && ligero::app(p).is_none())
+                .filter(|p| crate::red::nombre_seguro(p) && terceros.contains(p.as_str()) && !protegidas.contains(p.as_str()) && ligero::app(p).is_none())
                 .cloned()
                 .collect()
         };
@@ -1087,7 +1129,9 @@ impl Sesion {
         // el sistema la rehace poco a poco, así que no hace falta deshacerla.
         for (i, p) in optimizar_lista.iter().enumerate() {
             progreso("Optimizando aplicaciones", fijos + 2 + i as u64, total);
-            if self.shell_con(&d.serie, &["pm", "compile", "-m", "speed", "-f", p], Some(Duration::from_secs(300)))?.ok {
+            let r = self.shell_con(&d.serie, &["pm", "compile", "-m", "speed", "-f", p], Some(Duration::from_secs(300)))?;
+            // Android puede responder «Failure» sin devolver un error.
+            if r.ok && !r.texto.contains("Failure") {
                 hechas_opt += 1;
             }
         }
@@ -1154,24 +1198,27 @@ impl Sesion {
         let _t = self.turno()?;
         let d = self.encendido()?;
         let activos = self.paquetes(&d.serie, "-e")?;
-        let nucleo: Vec<String> = activos.into_iter().filter(|p| ligero::es_nucleo(p)).take(8).collect();
+        // Muchas partes del núcleo (temas, servicios) no tienen pantalla que abrir: no se pueden medir.
+        let mut nucleo = Vec::new();
+        for p in activos.into_iter().filter(|p| ligero::es_nucleo(p)) {
+            let t = self.shell(&d.serie, &["cmd", "package", "resolve-activity", "--brief", &p])?.texto;
+            if let Some(c) = t.lines().rev().map(str::trim).find(|l| l.contains('/')) {
+                nucleo.push((p, c.to_owned()));
+            }
+            if nucleo.len() == 8 {
+                break;
+            }
+        }
         let total = nucleo.len() as u64;
         let mut salida = Vec::new();
-        for (i, p) in nucleo.iter().enumerate() {
+        for (i, (p, pantalla)) in nucleo.iter().enumerate() {
             let nombre = ligero::rol(p).unwrap_or("App del sistema");
             progreso(nombre, i as u64, total);
             let dump = self.shell_con(&d.serie, &["dumpsys", "package", p], Some(Duration::from_secs(30)))?;
-            let optimizada = dump.texto.contains("status=speed");
-            let comp = self.shell(&d.serie, &["cmd", "package", "resolve-activity", "--brief", p])?.texto;
-            let comp = comp.lines().rev().map(str::trim).find(|l| l.contains('/')).map(str::to_owned);
-            let ms = match comp {
-                Some(c) => {
-                    self.shell(&d.serie, &["am", "force-stop", p])?;
-                    let s = self.shell_con(&d.serie, &["am", "start", "-W", "-S", "-n", &c], Some(Duration::from_secs(30)))?;
-                    s.texto.lines().find_map(|l| l.trim().strip_prefix("TotalTime:")?.trim().parse().ok())
-                }
-                None => None,
-            };
+            let optimizada = ligero::modo_rapido(&dump.texto);
+            self.shell(&d.serie, &["am", "force-stop", p])?;
+            let s = self.shell_con(&d.serie, &["am", "start", "-W", "-S", "-n", pantalla], Some(Duration::from_secs(30)))?;
+            let ms = s.texto.lines().find_map(|l| l.trim().strip_prefix("TotalTime:")?.trim().parse().ok());
             salida.push(PruebaApp { nombre: nombre.into(), ms, optimizada });
         }
         progreso("Listo", total, total);

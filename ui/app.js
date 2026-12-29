@@ -503,12 +503,12 @@ function aligerado() {
     const opcionales = grupo('opcional');
     // «Apps que no usas»: tuyas (de terceros) sin abrir en 3 o 6 meses. Desmarcadas por defecto.
     const umbral = () => (meses === 3 ? 90 : 180);
-    const cabe = (x) => x.dias === null || x.dias >= umbral();
-    const tiempo = (d) => (d === null ? 'sin registro de uso' : d >= 365 ? 'más de un año sin abrir' : `sin abrir hace ${Math.max(3, Math.round(d / 30))} meses`);
+    const cabe = (x) => x.dias >= umbral();
+    const tiempo = (x) => { const t = x.dias >= 365 ? 'más de un año' : `${Math.max(3, Math.floor(x.dias / 30))} meses`; return x.con_registro ? `sin abrir hace ${t}` : `sin registro de uso; instalada hace ${t}`; };
     const listaSU = h('ul', { class: 'lista' });
     const pintaSU = () => listaSU.replaceChildren(...a.sin_uso.filter(cabe).map((x) => {
       const c = h('input', { type: 'checkbox', checked: sinUso.has(x.paquete), onchange: () => { if (c.checked) sinUso.add(x.paquete); else sinUso.delete(x.paquete); actualizar(); } });
-      return h('li', {}, h('label', {}, c, h('span', {}, h('strong', {}, x.nombre), h('span', { class: 'suave' }, x.paquete), h('small', {}, tiempo(x.dias)))));
+      return h('li', {}, h('label', {}, c, h('span', {}, h('strong', {}, x.nombre), h('span', { class: 'suave' }, x.paquete), h('small', {}, tiempo(x)))));
     }));
     const selMeses = h('select', { 'aria-label': 'Cuánto tiempo sin usar', onchange: () => { meses = +selMeses.value; for (const x of a.sin_uso) if (!cabe(x)) sinUso.delete(x.paquete); pintaSU(); actualizar(); } },
       h('option', { value: '6', selected: true }, 'Sin usar en 6 meses'), h('option', { value: '3' }, 'Sin usar en 3 meses'));
@@ -533,7 +533,7 @@ function aligerado() {
       opcionales.length ? h('p', { class: 'suave' }, 'Marca solo las que no uses: desaparecerán del menú.') : null,
       opcionales.length ? h('ul', { class: 'lista' }, opcionales) : null,
       a.sin_uso.length ? h('h2', {}, 'Apps que no usas') : null,
-      a.sin_uso.length ? h('p', { class: 'suave' }, 'Apps que instalaste tú y llevas tiempo sin abrir. Se desactivan (no se borran) y puedes reactivarlas cuando quieras. No incluye el teclado ni la pantalla de inicio.') : null,
+      a.sin_uso.length ? h('p', { class: 'suave' }, 'Apps que instalaste tú y llevas tiempo sin abrir. Se desactivan (no se borran) y puedes reactivarlas cuando quieras. No salen las que trabajan sin abrirlas: teclado, relojes, VPN, accesibilidad, widgets… Aun así, revisa cada una.') : null,
       a.sin_uso.length ? h('div', { class: 'fila' }, selMeses) : null,
       a.sin_uso.length ? listaSU : null,
       h('div', { class: 'fila' }, aplicar), b);
@@ -568,7 +568,7 @@ function prueba() {
     const r = await invoke('probar_optimizacion');
     if (v !== vista) return;
     const opt = r.filter((x) => x.optimizada).length;
-    const todo = opt === r.length;
+    const todo = r.length > 0 && opt === r.length;
     mostrar(APARTE,
       h('h1', {}, todo ? 'Comprobado: tu celular está optimizado' : 'Comprobación de la optimización'),
       h('p', {}, `${opt} de ${r.length} apps principales están en modo rápido.`),
@@ -624,7 +624,7 @@ function revision() {
       h('p', {}, 'Todo debe estar resuelto para continuar. Hasta aquí no se borra nada.'),
       h('ul', { class: 'lista' }, filas),
       h('h2', {}, 'Copiar mis archivos'),
-      h('p', { class: 'suave' }, 'Guarda en tu computador las fotos, videos, música, documentos y descargas. No incluye contactos, mensajes, chats ni datos de aplicaciones.'),
+      h('p', { class: 'suave' }, 'Guarda en tu computador las fotos, videos, música, documentos, descargas y los archivos de WhatsApp. No incluye contactos, mensajes de texto ni datos de aplicaciones. Para recuperar tus chats, haz además la copia de seguridad desde los ajustes de WhatsApp.'),
       h('div', { class: 'fila' }, boton('Copiar al computador', () => hacer(async () => {
         const r = await invoke('respaldar');
         hecho.replaceChildren(aviso('', r.copiadas.length ? `Se copiaron ${r.copiadas.join(', ')} en ${r.carpeta}. Ábrela y comprueba que esté lo que necesitas.` : 'No se encontraron archivos para copiar.'));
