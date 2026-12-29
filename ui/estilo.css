@@ -108,3 +108,17 @@ label.campo:has(.suma) { justify-items: stretch; max-width: 62ch; }
 /* Pantalla del celular: estilo terminal, fondo negro y letras verdes. */
 .pantalla { background: #0a0e0c; color: #4df08a; text-shadow: 0 0 6px rgba(77, 240, 138, .3); }
 .pantalla mark { background: #4df08a; color: #0a0e0c; text-shadow: none; }
+
+/* Revisar cómo está */
+.marca.nada { border: 2px solid var(--suave); color: var(--suave); }
+.semaforo { display: flex; gap: 10px; width: max-content; padding: 10px 14px; border-radius: 999px; background: var(--carcasa); }
+.semaforo i { width: 26px; height: 26px; border-radius: 50%; background: #45524c; }
+.semaforo.rojo i:nth-child(1) { background: #ff5a4a; }
+.semaforo.amarillo i:nth-child(2) { background: #ffc13d; }
+.semaforo.verde i:nth-child(3) { background: #4fd88a; }
+.puntos { margin: 6px 0 0; padding-left: 20px; }
+.lista .puntos { border: 0; }
+.lista .puntos li { border: 0; }
+.acciones { margin-top: 10px; }
+.acciones button { padding: 6px 12px; font-size: 14px; }
+summary { cursor: pointer; padding: 8px 0; color: var(--marca); }

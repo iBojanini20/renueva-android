@@ -6,6 +6,7 @@ use renueva_core::drivers::Diagnostico;
 use renueva_core::herramientas::{self, Reales, SinConexion};
 use renueva_core::ligero::{Analisis, Informe};
 use renueva_core::propio::Examen;
+use renueva_core::salud::{Pantalla, Salud};
 use renueva_core::sesion::{Consulta, Deteccion, Elegido, EstadoDesbloqueo, FinInstalacion, PruebaApp, Revision, Sesion};
 use renueva_core::simulador::{zip_propio, Escenario, Simulador};
 use renueva_core::sistemas::Busqueda;
@@ -327,6 +328,17 @@ async fn probar_optimizacion(app: AppHandle) -> Respuesta<Vec<PruebaApp>> {
     con(app, |s, a| s.probar_optimizacion(&mut avisar(a))).await
 }
 
+#[tauri::command]
+async fn revisar_salud(app: AppHandle) -> Respuesta<Salud> {
+    con(app, |s, _| s.revisar_salud()).await
+}
+
+/// Abre una pantalla de ajustes en el celular; el motor comprueba que la app exista.
+#[tauri::command]
+async fn abrir_ajuste(app: AppHandle, pantalla: Pantalla, paquete: Option<String>) -> Respuesta<()> {
+    con(app, move |s, _| s.abrir_ajuste(pantalla, paquete.as_deref())).await
+}
+
 /// Solo en simulación: hace lo que la persona haría en el celular.
 #[tauri::command]
 fn tocar(estado: State<App>) -> Respuesta<&'static str> {
@@ -367,7 +379,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             iniciar, instalar_herramientas, detectar, buscar_modelo, consultar_modelo, compatibilidad, revisar, confirmar, elegir_modelo, respaldar,
             descargar, cancelar, desbloquear, verificar_desbloqueo, preparar_recovery, modo_actual, instalar_sistema,
-            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, exportar_respaldo, probar_optimizacion, diagnostico_usb, abrir_administrador, tocar, abrir_enlace
+            sistemas, elegido, elegir_sistema, elegir_archivo, usar_propio, terminar, analizar, aligerar, deshacer, exportar_respaldo, probar_optimizacion, revisar_salud, abrir_ajuste, diagnostico_usb, abrir_administrador, tocar, abrir_enlace
         ])
         .run(tauri::generate_context!());
     if let Err(e) = r {

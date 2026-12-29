@@ -12,6 +12,7 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 
 - `core/`: el motor, sin interfaz. `sesion.rs` es el flujo y sus bloqueos; `catalogo.rs`, la
   compatibilidad; `dispositivo.rs`, la lectura de adb y fastboot; `simulador.rs`, el celular de mentira.
+  `salud.rs` juzga el estado del celular y los permisos peligrosos de las apps.
   `ligero.rs` tiene la lista cerrada de aplicaciones que se pueden desactivar.
   `sistemas.rs` busca en la lista cerrada de otros proyectos; `propio.rs` examina el ZIP de la persona.
 - `app/`: órdenes de Tauri que conectan el motor con la interfaz.
@@ -37,6 +38,9 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 - «Optimizar» recompila solo el núcleo del sistema (`ligero::NUCLEO`) con `pm compile -m speed`, para que
   tarde poco; no desactiva ni borra nada y, como vaciar cachés, no se anota para deshacer. Para ampliar o
   reducir qué se optimiza, editar `NUCLEO`, nunca compilar paquetes al azar.
+
+- «Revisar cómo está» solo lee; lo único que hace en el celular es abrir pantallas de ajustes cuando la
+  persona lo pide. Nunca afirma que una app sea un virus, y lo que no se pudo leer se dice: no cuenta como bueno.
 
 - Un proyecto nuevo en `sistemas.rs` necesita servidor propio y estable. Solo es automático si publica
   SHA-256 y se instala igual que LineageOS; si no, se enlaza su guía. No buscar sistemas al azar en GitHub.

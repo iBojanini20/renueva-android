@@ -9,6 +9,7 @@ pub mod herramientas;
 pub mod ligero;
 pub mod propio;
 pub mod red;
+pub mod salud;
 pub mod sesion;
 pub mod simulador;
 pub mod sistemas;

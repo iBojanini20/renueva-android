@@ -46,6 +46,8 @@ pub struct Celular {
     pub optimizadas: BTreeSet<String>,
     pub desactivadas: BTreeSet<String>,
     pub ajustes: BTreeMap<String, String>,
+    /// Pantallas de ajustes abiertas desde el computador.
+    pub abiertas: Vec<String>,
     /// Carpetas copiadas al computador.
     pub copiadas: Vec<String>,
     temporales_kb: u64,
@@ -101,6 +103,8 @@ const TERCEROS: &[(&str, &str)] = &[
 /// avisos, administrador del celular, widget puesto, servicio en marcha y función asignada.
 pub const TRABAJAN: [&str; 6] =
     ["com.ejemplo.lector", "com.ejemplo.reloj", "com.ejemplo.antirrobo", "com.ejemplo.clima", "com.ejemplo.vpn", "com.ejemplo.llamadas"];
+/// Las que no vinieron de una tienda. El lector, además, no tiene icono y maneja la pantalla.
+const POR_FUERA: &[&str] = &["com.ejemplo.lector", "com.ejemplo.linterna"];
 /// Carpetas que tiene el celular simulado en `/sdcard`.
 const CARPETAS: &[&str] = &["DCIM", "Download", "Voice Recorder", "Android/media/com.whatsapp", "Android/media/org.telegram.messenger"];
 const TECLADO_SIM: &str = "com.teclado.mio";
@@ -153,7 +157,8 @@ impl Simulador {
                 activas: INSTALADAS.iter().map(|p| p.to_string()).chain(TERCEROS.iter().map(|(p, _)| p.to_string())).collect(),
                 optimizadas: BTreeSet::new(),
                 desactivadas: ["com.google.android.videos".to_string()].into(),
-                ajustes: [("window_animation_scale".to_string(), "1.0".to_string())].into(),
+                ajustes: [("window_animation_scale", "1.0"), ("package_verifier_user_consent", "1")].map(|(k, v)| (k.to_string(), v.to_string())).into(),
+                abiertas: vec![],
                 copiadas: vec![],
                 temporales_kb: 1_400_000,
             })),
@@ -241,8 +246,31 @@ impl Herramientas for Simulador {
             (Programa::Fastboot, ["devices"]) => bien(&if en_fastboot { format!("{SERIE}\tfastboot\n") } else { String::new() }),
             (Programa::Adb, _) if c.modo == Modo::Android && !c.autorizado => mal("error: device unauthorized."),
             (Programa::Adb, ["shell", "getprop"]) => bien(&Self::propiedades(&c)),
-            (Programa::Adb, ["shell", "dumpsys", "battery"]) => {
-                bien(if c.escenario == Escenario::BateriaBaja { "  level: 23\n" } else { "  level: 88\n" })
+            (Programa::Adb, ["shell", "dumpsys", "battery"]) => bien(match c.escenario {
+                Escenario::BateriaBaja => "  health: 2\n  level: 23\n",
+                Escenario::Samsung => "  health: 2\n  level: 88\n  mSavedBatteryAsoc: 99\n  mSavedBatteryUsage: 128820\n",
+                _ => "  health: 2\n  level: 88\n",
+            }),
+            (Programa::Adb, ["shell", "getprop", "ro.build.version.security_patch"]) => {
+                bien(if c.escenario == Escenario::Samsung { "2022-04-01\n" } else { "2026-10-05\n" })
+            }
+            (Programa::Adb, ["shell", "pm", "list", "packages", "-i", "-3", "-e", "--user", "0"]) => bien(
+                &TERCEROS
+                    .iter()
+                    .filter(|(p, _)| c.activas.contains(*p))
+                    .map(|(p, _)| format!("package:{p}  installer={}\n", if POR_FUERA.contains(p) { "com.google.android.packageinstaller" } else { "com.android.vending" }))
+                    .collect::<String>(),
+            ),
+            (Programa::Adb, ["shell", "cmd", "appops", "query-op", op, "allow"]) => bien(match *op {
+                "SYSTEM_ALERT_WINDOW" => "com.ejemplo.lector\ncom.ejemplo.juego\n",
+                _ => "No operations.\n",
+            }),
+            (Programa::Adb, ["shell", "cmd", "package", "query-activities", "--brief", ..]) => bien(
+                &TERCEROS.iter().filter(|(p, _)| *p != "com.ejemplo.lector").map(|(p, _)| format!("  Activity #0:\n    {p}/.Main\n")).collect::<String>(),
+            ),
+            (Programa::Adb, ["shell", "am", "start", "-a", accion, ..]) => {
+                c.abiertas.push(args[4..].join(" "));
+                bien(&format!("Starting: Intent {{ act={accion} }}\n"))
             }
             (Programa::Adb, ["shell", "cat", "/proc/meminfo"]) => bien("MemTotal:        2806464 kB\n"),
             (Programa::Adb, ["shell", "df", "-k", "/data"]) => bien(&format!(

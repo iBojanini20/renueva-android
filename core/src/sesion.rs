@@ -10,10 +10,11 @@ use crate::error::{aviso, Error, Result};
 use crate::herramientas::{Herramientas, Programa, Salida};
 use crate::ligero::{self, Analisis, Informe, Registro};
 use crate::propio::{self, Examen};
+use crate::salud::{self, Pantalla, Poder, Salud};
 use crate::sistemas::{self, Busqueda, Opcion};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1191,6 +1192,84 @@ impl Sesion {
         self.guardar_registro(&d.serie, &registro)?;
         progreso("Listo", total, total);
         Ok(informe)
+    }
+
+    /// Revisa cómo está el celular y qué apps tienen permisos delicados. Solo lee.
+    pub fn revisar_salud(&self) -> Result<Salud> {
+        let _t = self.turno()?;
+        let serie = self.encendido()?.serie;
+        // Se vuelve a leer: el estado guardado puede ser de otro día.
+        let d = self.leer(&serie)?;
+        let texto = |args: &[&str]| -> Result<Salida> { self.shell(&serie, args) };
+        let parche = texto(&["getprop", "ro.build.version.security_patch"])?.texto;
+        let global = |clave: &str| -> Result<String> { Ok(texto(&["settings", "get", "global", clave])?.texto) };
+        let medidas = vec![
+            salud::parches(Some(parche.trim()), self.hoy_celular(&serie)?),
+            salud::play_protect(&global("package_verifier_user_consent")?, &global("package_verifier_enable")?),
+            salud::bateria(&texto(&["dumpsys", "battery"])?.texto),
+            salud::espacio(self.espacio(&serie)?),
+            salud::memoria(ligero::memoria(&texto(&["cat", "/proc/meminfo"])?.texto)),
+            salud::sistema(d.desbloqueado, d.sistema_modificado),
+        ];
+
+        let instaladas = salud::instaladores(&Self::exigir_ok(texto(&["pm", "list", "packages", "-i", "-3", "-e", "--user", "0"])?, "No se pudo leer la lista de aplicaciones.")?.texto);
+        let mut poderes: BTreeMap<Poder, BTreeSet<String>> = BTreeMap::new();
+        let mut sin_comprobar = Vec::new();
+        let mut anotar = |poder, que, hallado: Option<BTreeSet<String>>| match hallado {
+            Some(s) => {
+                poderes.insert(poder, s);
+            }
+            None => sin_comprobar.push(que),
+        };
+        // `None` cuando la orden falla: se avisa, en vez de darlo por limpio.
+        let leer = |args: &[&str], f: fn(&str) -> BTreeSet<String>| -> Result<Option<BTreeSet<String>>> {
+            let s = texto(args)?;
+            Ok(s.ok.then(|| f(&s.texto)))
+        };
+        anotar(Poder::Accesibilidad, "Qué apps pueden leer la pantalla", leer(&["settings", "get", "secure", "enabled_accessibility_services"], salud::componentes)?);
+        anotar(Poder::Avisos, "Qué apps pueden leer tus notificaciones", leer(&["settings", "get", "secure", "enabled_notification_listeners"], salud::componentes)?);
+        anotar(Poder::Administrador, "Qué apps administran el celular", leer(&["dumpsys", "device_policy"], salud::administradores)?);
+        // Las funciones asignadas existen desde Android 10; antes la app de mensajes era un ajuste.
+        let mut sms = salud::mensajeria(&texto(&["dumpsys", "role"])?.texto);
+        if sms.is_empty() {
+            sms.insert(texto(&["settings", "get", "secure", "sms_default_application"])?.texto.trim().to_string());
+        }
+        anotar(Poder::Mensajes, "", Some(sms));
+        for (poder, op, que) in [
+            (Poder::Superpuesta, "SYSTEM_ALERT_WINDOW", "Qué apps pueden mostrarse encima de otras"),
+            (Poder::Instalar, "REQUEST_INSTALL_PACKAGES", "Qué apps pueden instalar otras"),
+        ] {
+            let s = texto(&["cmd", "appops", "query-op", op, "allow"])?;
+            anotar(poder, que, salud::con_permiso(&s.texto).filter(|_| s.ok));
+        }
+        let iconos = salud::con_icono(&texto(&["cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"])?.texto);
+        if iconos.is_empty() {
+            sin_comprobar.push("Qué apps se esconden del menú");
+        }
+        let apps = salud::apps(&instaladas, &poderes, (!iconos.is_empty()).then_some(&iconos));
+        Ok(salud::concluir(medidas, apps, sin_comprobar))
+    }
+
+    /// Abre una pantalla de ajustes en el celular para que la persona decida allí. No cambia nada.
+    pub fn abrir_ajuste(&self, pantalla: Pantalla, paquete: Option<&str>) -> Result<()> {
+        let _t = self.turno()?;
+        let serie = self.encendido()?.serie;
+        let mut args = vec!["am", "start", "-a", pantalla.accion()];
+        let destino;
+        if pantalla == Pantalla::App {
+            let p = paquete.filter(|p| crate::red::nombre_seguro(p));
+            let Some(p) = p.filter(|p| self.paquetes(&serie, "-3").is_ok_and(|t| t.contains(*p))) else {
+                return aviso("Esa aplicación ya no está en el celular.");
+            };
+            destino = format!("package:{p}");
+            args.extend(["-d", &destino]);
+        }
+        let s = self.shell(&serie, &args)?;
+        // `am` responde «Error:» sin devolver un error.
+        if !s.ok || s.texto.contains("Error") {
+            return aviso("Este celular no deja abrir esa pantalla desde el computador. Búscala en Ajustes.");
+        }
+        Ok(())
     }
 
     /// Abre las apps del núcleo para medir su arranque y confirma que están en modo rápido.
