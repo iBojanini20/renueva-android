@@ -172,7 +172,7 @@ class Aligerar(
 
     /** Vacía los archivos temporales de las aplicaciones. */
     fun vaciarCaches(log: (String) -> Unit = {}): Resultado {
-        log("Vaciando archivos temporales…")
+        log("Vaciando archivos temporales… Puede tardar unos minutos.")
         val antes = espacioData()
         val r = ejecutor.ejecutar("pm trim-caches 999999999999")
         if (!r.ok) {

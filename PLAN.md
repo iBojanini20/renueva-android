@@ -63,7 +63,7 @@ mejora primero lo seguro y prepara esa prueba real.
 
 ## Diario
 
-- **2026-12-29:** app de Android «Renueva Aligerar» 0.2.1 (carpeta `android/`): APK firmado para repartir, informes de funcionamiento con permiso de la persona y arreglos en «Deshacer». El receptor ya funciona en una hoja de Google. Falta probar la 0.2.1 en un celular.
+- **2026-12-29:** app de Android «Renueva Aligerar» 0.2.2 (carpeta `android/`): APK firmado para repartir, informes de funcionamiento con permiso de la persona y arreglos en «Deshacer». El receptor ya funciona en una hoja de Google. Probada en el A20 (Android 10, Shizuku); vaciar cachés tardó 2 minutos y optimizar, 5. Falta probarla con root y en Android 11 o más nuevo.
 - **2026-12-28:** día 3 — hoja de recuperación de «Aligerar»: un `.txt` legible (junto al registro y exportable a Documentos) con los comandos adb para deshacerlo a mano, aunque Renueva no esté.
 - **2026-12-28:** día 2 — asistente de controladores USB: diagnostica qué ve Windows (`Get-PnpDevice`) y guía con los controladores de Google, el Administrador de dispositivos y Zadig para fastboot.
 - **2026-12-28:** plan de la semana en marcha; lista de «Aligerar» ampliada con más paquetes conocidos.

@@ -3,7 +3,7 @@ Necesita Android 8 o más nuevo.
 
 1. Pasa los dos archivos .apk al celular y ábrelos en este orden:
      1-Shizuku-13.6.0.apk          (da el permiso para hacer los cambios; es la versión oficial)
-     2-Renueva-Aligerar-0.2.1.apk
+     2-Renueva-Aligerar-0.2.2.apk
    El celular pedirá permitir la instalación desde esa fuente. Si Play Protect avisa de que no conoce
    la app, es porque no viene de la tienda.
 

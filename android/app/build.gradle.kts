@@ -22,8 +22,8 @@ android {
         applicationId = "com.renueva.aligerar"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
         buildConfigField("String", "INFORMES_URL", "\"${locales.getProperty("informes.url", "")}\"")
     }
 

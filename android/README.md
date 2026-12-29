@@ -86,7 +86,7 @@ Hace falta el **Android SDK** (API 34, build-tools 34.0.0, platform-tools) y un 
 - El `gradle-wrapper.jar` ya está incluido, así que `./gradlew assembleDebug` funciona directamente.
 
 > **Estado:** compila y las pruebas pasan sobre JDK 11 / AGP 7.4.2 / Gradle 7.6.4
-> (`assembleRelease` + `testDebugUnitTest`, 16 pruebas en verde). La versión 0.2.1 aún no se ha probado en un celular.
+> (`assembleRelease` + `testDebugUnitTest`, 16 pruebas en verde). El 2026-12-29 se probó en un Galaxy A20 con Android 10 y Shizuku.
 
 ## Cómo se usa en el celular
 
