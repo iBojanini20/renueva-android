@@ -3,6 +3,7 @@
 //! Regla central: solo se automatiza lo que la app entiende por completo. Una clave
 //! desconocida en la ficha significa un paso especial, y entonces se envía a la guía oficial.
 
+use crate::botones;
 use crate::dispositivo::Dispositivo;
 use crate::error::{Error, Result};
 use crate::red;
@@ -267,8 +268,8 @@ pub fn leer_ficha(yaml: &str) -> Result<Ficha> {
         vaciar_super: si("is_ab_rdap"),
         particiones_previas,
         android_requerido,
-        botones_fastboot: texto("download_boot").map(|s| limpiar(&s)),
-        botones_recovery: texto("recovery_boot").map(|s| limpiar(&s)),
+        botones_fastboot: texto("download_boot").map(|s| botones::traducir(&limpiar(&s))),
+        botones_recovery: texto("recovery_boot").map(|s| botones::traducir(&limpiar(&s))),
         impedimentos,
     })
 }

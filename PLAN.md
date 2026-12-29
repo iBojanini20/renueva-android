@@ -63,6 +63,7 @@ mejora primero lo seguro y prepara esa prueba real.
 
 ## Diario
 
+- **2026-12-29:** día 5 — instrucciones de botones de cada modelo **traducidas al español** (entrar en fastboot y en recuperación). Traductor propio por frases, sin servicios externos; cubre del todo ~87 % de los modelos y en el resto deja al menos las teclas en español. Se ven en el desbloqueo, la instalación y la nueva búsqueda por modelo.
 - **2026-12-29:** día 4 — buscar el celular por su nombre, modelo o código **sin conectarlo**: dice si Renueva puede instalarle un sistema y qué otros proyectos existen. La lista de modelos sale del índice oficial de la wiki de LineageOS (no es una lista propia); se consulta sola, aunque falten adb y fastboot.
 - **2026-12-28:** día 3 — hoja de recuperación de «Aligerar»: un `.txt` legible (junto al registro y exportable a Documentos) con los comandos adb para deshacerlo a mano, aunque Renueva no esté.
 - **2026-12-28:** día 2 — asistente de controladores USB: diagnostica qué ve Windows (`Get-PnpDevice`) y guía con los controladores de Google, el Administrador de dispositivos y Zadig para fastboot.

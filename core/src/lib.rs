@@ -1,5 +1,6 @@
 //! Motor de Renueva: detectar, comprobar e instalar, sin depender de la interfaz.
 
+pub mod botones;
 pub mod catalogo;
 pub mod dispositivo;
 pub mod drivers;

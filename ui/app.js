@@ -334,6 +334,12 @@ function consultaModelo(m) {
       c.sistemas.sin_respuesta.length ? h('p', { class: 'suave' }, `No respondieron: ${c.sistemas.sin_respuesta.join(', ')}. Puede que tengan algo para este modelo.`) : null,
     ];
     const volver = h('div', { class: 'fila' }, boton('Buscar otro', () => buscarModelo(), 'principal'), boton('Volver al inicio', inicio));
+    const f = c.compat.ficha;
+    const botones = f && (f.botones_fastboot || f.botones_recovery)
+      ? h('div', { class: 'aviso' }, h('strong', {}, 'Botones de tu modelo'), h('dl', {},
+          f.botones_fastboot ? [h('dt', {}, 'Modo fastboot'), h('dd', {}, f.botones_fastboot)] : [],
+          f.botones_recovery ? [h('dt', {}, 'Modo recuperación'), h('dd', {}, f.botones_recovery)] : []))
+      : null;
     if (directas.length) {
       mostrar(APARTE,
         h('h1', {}, `Sí: ${nombre} sirve`),
@@ -341,6 +347,7 @@ function consultaModelo(m) {
         h('ul', { class: 'lista' }, directas.map((o) => h('li', {}, h('div', {},
           h('span', { class: 'marca bien', 'aria-label': 'Disponible' }, '✓'),
           h('span', {}, h('strong', {}, o.nombre), h('span', { class: 'suave' }, o.detalle), detalles(o) ? h('small', {}, detalles(o)) : null))))),
+        botones,
         ...listaOtras,
         c.compat.guia ? h('div', { class: 'fila' }, enlace('Ver la ficha oficial', 'guia')) : null,
         volver);
