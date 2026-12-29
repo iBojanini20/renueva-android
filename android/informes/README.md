@@ -5,7 +5,9 @@ servidor. Qué se envía: [PRIVACIDAD.md](PRIVACIDAD.md).
 
 ## Ponerlo en marcha (una vez)
 
-1. Crea una hoja de cálculo nueva en Google y abre **Extensiones → Apps Script**.
+1. Crea una hoja en blanco en Google (<https://sheets.new>). **Archivo → Importar → Subir**, elige
+   `Informes Renueva Aligerar.xlsx` y **Reemplazar hoja de cálculo**. Luego abre **Extensiones → Apps Script**.
+   (Si solo subes el Excel a Drive, no aparece Apps Script. Sin el Excel también funciona, pero no hay «Resumen».)
 2. Borra lo que haya, pega `receptor.gs` y guarda.
 3. **Implementar → Nueva implementación → Aplicación web**. «Ejecutar como»: *Yo*. «Quién tiene acceso»:
    *Cualquier usuario*. Google pedirá permiso para que el código use la hoja.
