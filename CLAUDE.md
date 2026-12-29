@@ -12,6 +12,7 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 
 - `core/`: el motor, sin interfaz. `sesion.rs` es el flujo y sus bloqueos; `catalogo.rs`, la
   compatibilidad; `dispositivo.rs`, la lectura de adb y fastboot; `simulador.rs`, el celular de mentira.
+  `salud.rs` juzga el estado del celular y los permisos peligrosos de las apps.
   `ligero.rs` tiene la lista cerrada de aplicaciones que se pueden desactivar.
   `sistemas.rs` busca en la lista cerrada de otros proyectos; `propio.rs` examina el ZIP de la persona.
 - `app/`: órdenes de Tauri que conectan el motor con la interfaz.
@@ -29,11 +30,17 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 - No añadir formas de saltarse bloqueos de cuenta de Google, de robo o de operador.
 - Cada caso nuevo que escriba en el celular necesita su prueba con el simulador.
 
-- Aligerar solo desactiva paquetes de `ligero::APPS`, nunca los borra, y anota cada cambio antes de
-  hacerlo. No añadir un paquete sin saber qué función tiene y qué depende de él.
+- Aligerar nunca borra: solo desactiva (reversible) y anota cada cambio antes de hacerlo. Desactiva
+  paquetes de `ligero::APPS` (no añadir uno sin saber qué función tiene y qué depende de él) y, aparte,
+  apps de terceros que la persona marque por no usarlas. Esas últimas se revalidan al aplicar: solo si
+  siguen siendo de terceros (`pm list packages -3`) y no trabajan sin abrirse (`Sesion::protegidas`: teclado,
+  lanzador, accesibilidad, avisos, VPN, administradores, widgets…); nunca paquetes del sistema. Se guardan en `Registro::sin_uso` y se deshacen igual que las demás.
 - «Optimizar» recompila solo el núcleo del sistema (`ligero::NUCLEO`) con `pm compile -m speed`, para que
   tarde poco; no desactiva ni borra nada y, como vaciar cachés, no se anota para deshacer. Para ampliar o
   reducir qué se optimiza, editar `NUCLEO`, nunca compilar paquetes al azar.
+
+- «Revisar cómo está» solo lee; lo único que hace en el celular es abrir pantallas de ajustes cuando la
+  persona lo pide. Nunca afirma que una app sea un virus, y lo que no se pudo leer se dice: no cuenta como bueno.
 
 - Un proyecto nuevo en `sistemas.rs` necesita servidor propio y estable. Solo es automático si publica
   SHA-256 y se instala igual que LineageOS; si no, se enlaza su guía. No buscar sistemas al azar en GitHub.
