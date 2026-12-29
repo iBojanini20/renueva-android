@@ -66,6 +66,7 @@ mejora primero lo seguro y prepara esa prueba real.
 
 ## Diario
 
+- **2026-12-29:** versión 0.2.0 preparada: número, README y notas en `docs/notas/`. Se publica al subir la etiqueta `v0.2.0`.
 - **2026-12-29:** puente PC → celular: **«Llevar Renueva al celular»** instala Shizuku y Renueva Aligerar por USB, enciende Shizuku y abre la app. Probado en el A20: actualizó la app y encendió Shizuku en 17 segundos. La app Android pasa a la 0.3.0 con la misma lista de marcas que Windows. Su APK está publicado en la versión `aligerar-v0.3.0` y la descarga desde Renueva se comprobó.
 - **2026-12-29:** app de Android «Renueva Aligerar» 0.2.2 (carpeta `android/`): APK firmado para repartir, informes de funcionamiento con permiso de la persona y arreglos en «Deshacer». El receptor ya funciona en una hoja de Google. Probada con Shizuku en un A20 (Android 10) y un S23 (Android 15); en el A20, vaciar cachés tardó 2 minutos y optimizar, 5; en el S23, optimizar tardó 2. Falta probarla con root, activando Shizuku por wifi y en otras marcas.
 - **2026-12-29:** nueva pantalla **«Revisar cómo está»**: semáforo con parches, Play Protect, batería, espacio, memoria y sistema, y lista de apps con permisos que usan los fraudes (accesibilidad, notificaciones, administrador…), según de dónde vinieron. Solo lee y abre los ajustes del celular para que la persona decida. Los Samsung nuevos no informan el desgaste de la batería. Probada en el A20, con todos sus botones.
