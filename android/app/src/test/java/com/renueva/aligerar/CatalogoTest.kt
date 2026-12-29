@@ -1,6 +1,7 @@
 package com.renueva.aligerar
 
 import com.renueva.aligerar.core.APPS
+import com.renueva.aligerar.core.Grupo
 import com.renueva.aligerar.core.Registro
 import com.renueva.aligerar.core.escala
 import com.renueva.aligerar.core.esEsencial
@@ -13,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** Las mismas comprobaciones que hace la app de Windows en `core/src/ligero.rs`. */
 class CatalogoTest {
@@ -33,6 +35,17 @@ class CatalogoTest {
             // El cinturón de seguridad extra también debe dejarla pasar.
             assertFalse("${a.paquete} marcado como esencial", esEsencial(a.paquete))
         }
+    }
+
+    /** Las dos listas deben decir lo mismo: si cambia una, esta prueba avisa. */
+    @Test
+    fun la_lista_es_la_misma_que_en_windows() {
+        val rust = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "core/src/ligero.rs") }.first { it.isFile }.readText()
+        val entrada = Regex("""^\s+(rec|opc)\("([^"]+)", "([^"]+)", "([^"]+)"\),""", RegexOption.MULTILINE)
+        val windows = entrada.findAll(rust).map { it.groupValues.drop(1) }.toList()
+        val aqui = APPS.map { listOf(if (it.grupo == Grupo.RECOMENDADA) "rec" else "opc", it.paquete, it.nombre, it.detalle) }
+        assertEquals(windows, aqui)
     }
 
     @Test
