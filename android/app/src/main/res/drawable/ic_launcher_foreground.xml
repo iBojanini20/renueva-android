@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Una hoja: idea de celular «renovado», más ligero. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M72,36 C52,38 42,50 40,66 C40,66 44,62 50,60 C44,66 40,72 40,74 C46,74 64,74 70,54 C74,42 72,36 72,36 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41,73 L55,58"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2" />
+</vector>

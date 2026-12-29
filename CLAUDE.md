@@ -15,6 +15,8 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
   `salud.rs` juzga el estado del celular y los permisos peligrosos de las apps.
   `ligero.rs` tiene la lista cerrada de aplicaciones que se pueden desactivar.
   `sistemas.rs` busca en la lista cerrada de otros proyectos; `propio.rs` examina el ZIP de la persona.
+  `puente.rs` tiene las dos apps que se instalan en el celular (Shizuku y Renueva Aligerar) y su suma.
+- `android/`: la app Renueva Aligerar, que aligera desde el propio celular.
 - `app/`: órdenes de Tauri que conectan el motor con la interfaz.
 - `ui/`: HTML, CSS y JavaScript sin dependencias.
 - `pruebas/recorrido.mjs`: conduce la app real por todos los casos simulados y toma capturas.
@@ -41,6 +43,11 @@ el proyecto da las ideas; Claude desarrolla. Responder y escribir la interfaz en
 
 - «Revisar cómo está» solo lee; lo único que hace en el celular es abrir pantallas de ajustes cuando la
   persona lo pide. Nunca afirma que una app sea un virus, y lo que no se pudo leer se dice: no cuenta como bueno.
+
+- «Llevar Renueva al celular» solo instala las dos apps de `puente.rs`, con SHA-256 fijo. Nunca desinstala,
+  no concede permisos por la persona ni enciende un Shizuku que no sea el oficial o el de Google Play.
+- Si cambia `ligero::APPS`, copiarla a `Catalogo.kt` (una prueba de `android/` las compara), compilar, publicar
+  el APK con `gh release create aligerar-vX.Y.Z --latest=false` y actualizar `puente.rs` con sus datos.
 
 - Un proyecto nuevo en `sistemas.rs` necesita servidor propio y estable. Solo es automático si publica
   SHA-256 y se instala igual que LineageOS; si no, se enlaza su guía. No buscar sistemas al azar en GitHub.

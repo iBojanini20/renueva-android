@@ -231,7 +231,7 @@ function conectar(mensaje) {
       h('dt', {}, 'Código'), h('dd', {}, x.codigo),
       h('dt', {}, 'Android'), h('dd', {}, x.android || 'no lo informa'),
       h('dt', {}, 'Batería'), h('dd', {}, x.bateria === null ? 'no la informa' : `${x.bateria} %`))),
-    h('div', { class: 'fila' }, boton('Buscarle un sistema nuevo', compatibilidad, 'principal'), boton('Solo aligerarlo', aligerado), boton('Revisar cómo está', salud)));
+    h('div', { class: 'fila' }, boton('Buscarle un sistema nuevo', compatibilidad, 'principal'), boton('Solo aligerarlo', aligerado), boton('Revisar cómo está', salud), boton('Llevar Renueva al celular', llevar)));
     res.style.display = 'grid';
     res.style.gap = '16px';
     celular(['', '  Conectado', '', `  ${x.modelo}`]);
@@ -652,6 +652,57 @@ function salud() {
       h('div', { class: 'fila' }, boton('Volver a revisar', salud, 'principal'), boton('Aligerar este celular', aligerado)));
     celular(['', '  Revisado', '', '  Nada ha', '  cambiado.']);
   });
+}
+
+// --- Llevar Renueva al celular: instala la app y enciende Shizuku ------------------------
+
+function llevar() {
+  const v = mostrar(APARTE, h('h1', {}, 'Mirando tu celular'), h('p', { class: 'suave' }, 'Solo se leen datos.'));
+  celular(['', '  Revisando…']);
+  hacer(async () => {
+    let p;
+    try { p = await invoke('puente'); } catch (e) {
+      if (v === vista) zona.append(h('div', { class: 'fila' }, boton('Intentar de nuevo', llevar, 'principal')));
+      throw e;
+    }
+    if (v !== vista) return;
+    if (!p.sirve) {
+      mostrar(APARTE, h('h1', {}, 'Este celular es muy viejo para la app'),
+        h('p', {}, 'Renueva Aligerar necesita Android 8 o más nuevo. Puedes aligerarlo desde este computador.'),
+        h('div', { class: 'fila' }, boton('Aligerar este celular', aligerado, 'principal')));
+      return;
+    }
+    const faltan = p.apps.filter((a) => a.situacion !== 'al_dia');
+    if (!faltan.length && p.activo) { listo(); return; }
+    const b = barra();
+    const que = { falta: 'Se instalará', vieja: 'Se actualizará', al_dia: 'Ya está instalada' };
+    const para = { Shizuku: 'Da el permiso para hacer los cambios. Es la versión oficial.', 'Renueva Aligerar': 'Desactiva el relleno desde el propio celular, y también lo deshace.' };
+    mostrar(APARTE,
+      h('h1', {}, faltan.length ? 'Lleva Renueva a tu celular' : 'Enciende Shizuku otra vez'),
+      h('p', {}, faltan.length
+        ? 'Después podrás aligerarlo desde el mismo celular, sin este computador.'
+        : 'Todo está instalado. Shizuku se apaga cuando reinicias el celular: solo falta encenderlo.'),
+      h('ul', { class: 'lista' }, p.apps.map((a) => h('li', {}, h('div', {},
+        h('span', { class: `marca ${a.situacion === 'al_dia' ? 'bien' : 'nada'}`, 'aria-hidden': 'true' }, a.situacion === 'al_dia' ? '✓' : '+'),
+        h('div', {}, h('strong', {}, `${a.nombre} ${a.version}`), h('span', {}, a.situacion === 'al_dia' ? que.al_dia : `${que[a.situacion]} (${gb(a.bytes)})`), h('small', {}, para[a.nombre])))))),
+      faltan.length ? aviso('', 'Deja la pantalla del celular desbloqueada. Si pregunta si permites instalar, acepta. En Xiaomi activa antes «Instalar vía USB» en Opciones de desarrollador.') : null,
+      h('div', { class: 'fila' }, boton(faltan.length ? 'Instalar y encender' : 'Encender Shizuku', () => { trabajando('preparando'); hacer(async () => {
+        await invoke('llevar_al_celular');
+        listo();
+      }); }, 'principal')), b);
+    alAvanzar = alAvanzarDe(b);
+    celular(['', '  Aligerar', '', '  sin', '  computador']);
+  });
+}
+
+function listo() {
+  mostrar(APARTE,
+    h('h1', {}, 'Sigue en tu celular'),
+    pasos('Abre «Renueva Aligerar» si no se abrió sola.', 'Pulsa «Pedir permiso a Shizuku» y acepta la ventana que aparece.', 'Ya puedes desconectar el cable.'),
+    aviso('ojo', 'Si reinicias el celular, Shizuku se apaga. Conéctalo aquí y vuelve a esta opción para encenderlo. Lo que ya aligeraste no se pierde.'),
+    h('p', { class: 'suave' }, 'Cada programa deshace solo sus propios cambios: los del celular, en el celular; los de este computador, aquí. Antes de desinstalar la app, pulsa en ella «Deshacer los cambios».'),
+    h('div', { class: 'fila' }, boton('Volver al inicio', inicio)));
+  celular(['¿Permitir a', 'Renueva Aligerar', 'usar Shizuku?', '', '>PERMITIR'], 'Acéptalo en tu celular.');
 }
 
 // --- 3. Revisión ----------------------------------------------------------------------
