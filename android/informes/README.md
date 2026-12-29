@@ -5,10 +5,10 @@ servidor. Qué se envía: [PRIVACIDAD.md](PRIVACIDAD.md).
 
 ## Ponerlo en marcha (una vez)
 
-1. Crea una hoja en blanco en Google (<https://sheets.new>). **Archivo → Importar → Subir**, elige
-   `Informes Renueva Aligerar.xlsx` y **Reemplazar hoja de cálculo**. Luego abre **Extensiones → Apps Script**.
-   (Si solo subes el Excel a Drive, no aparece Apps Script. Sin el Excel también funciona, pero no hay «Resumen».)
-2. Borra lo que haya, pega `receptor.gs` y guarda.
+1. Crea una hoja en blanco en <https://sheets.new> y abre **Extensiones → Apps Script**. También sirve un proyecto
+   aparte de <https://script.google.com>: pon entonces el id de la hoja en `LIBRO`.
+2. Borra lo que haya, pega `receptor.gs`, guarda y ejecuta `preparar` una vez: pide el permiso de Google y crea las
+   pestañas «Resumen» y «Celulares». (El Excel de esta carpeta es ese mismo formato, por si se quiere ver sin Google.)
 3. **Implementar → Nueva implementación → Aplicación web**. «Ejecutar como»: *Yo*. «Quién tiene acceso»:
    *Cualquier usuario*. Google pedirá permiso para que el código use la hoja.
 4. Copia la dirección que termina en `/exec` y añádela a `android/local.properties`:
@@ -28,4 +28,5 @@ Si cambias el código, usa **Gestionar implementaciones → Editar → Nueva ver
 - `optimizar 3 / 1`: salió bien 3 veces y mal 1; el motivo está en `último error`.
 - `último informe` antiguo: ya no la abre, no tiene internet o dejó de enviar.
 
-Prueba sin Google: `node android/informes/prueba.mjs`.
+Prueba sin Google: `node android/informes/prueba.mjs`. Con el receptor real: `RENUEVA_INFORMES=1 ./gradlew testDebugUnitTest`
+manda un informe inventado y lo borra. La dirección y el id de la hoja no se guardan en el repositorio.

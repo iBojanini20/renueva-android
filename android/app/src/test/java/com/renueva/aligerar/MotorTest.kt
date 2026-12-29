@@ -140,6 +140,21 @@ class MotorTest {
         assertFalse(Enviador("http://ejemplo.test").configurado)
     }
 
+    /** Opcional, con RENUEVA_INFORMES=1: manda un informe inventado al receptor real y lo borra. */
+    @Test
+    fun el_receptor_real_recibe_y_borra() {
+        assumeTrue(System.getenv("RENUEVA_INFORMES") == "1")
+        val enviador = Enviador(BuildConfig.INFORMES_URL)
+        assertTrue("falta informes.url", enviador.configurado)
+        val id = "00000000-0000-4000-8000-000000000002"
+        try {
+            assertTrue(enviador.enviar(Informe(id, "prueba", "prueba", "PRUEBA-2", "10", "shizuku")))
+            assertFalse(enviador.enviar(Informe("x", "prueba", "prueba", "PRUEBA-2", "10", "shizuku")))
+        } finally {
+            assertTrue(enviador.borrar(id))
+        }
+    }
+
     /** La lista de Android y la de Windows deben ser la misma. */
     @Test
     fun la_lista_es_la_del_motor_de_windows() {
