@@ -76,6 +76,58 @@ pub const APPS: &[App] = &[
     opc("com.samsung.android.game.gametools", "Herramientas de juego", "Barra de ajustes que aparece mientras juegas."),
     opc("com.google.android.youtube", "YouTube", "La aplicación de YouTube."),
     opc("com.google.android.apps.docs", "Google Drive", "Archivos en la nube de Google. No la quites si guardas ahí tus documentos."),
+    // Xiaomi, Redmi y POCO
+    rec("com.miui.msa.global", "Anuncios de Xiaomi (MSA)", "Muestra publicidad dentro del sistema."),
+    rec("com.miui.analytics", "Estadísticas de Xiaomi", "Recoge datos de uso y los envía a Xiaomi."),
+    rec("com.miui.bugreport", "Comentarios a Xiaomi", "Envía informes de errores."),
+    opc("com.miui.hybrid", "Quick Apps (Xiaomi)", "Aplicaciones sin instalar, con publicidad."),
+    opc("com.miui.android.fashiongallery", "Carrusel de fondos (Xiaomi)", "Cambia la foto de la pantalla de bloqueo."),
+    opc("com.xiaomi.mipicks", "GetApps", "La tienda de aplicaciones de Xiaomi. Puedes usar Google Play."),
+    opc("com.mi.globalbrowser", "Mi Browser", "El navegador de Xiaomi. Quítalo solo si tienes otro, como Chrome."),
+    opc("com.miui.videoplayer", "Mi Video", "Videos de Xiaomi, con publicidad."),
+    opc("com.miui.player", "Mi Music", "Música de Xiaomi."),
+    opc("com.miui.yellowpage", "Páginas amarillas (Xiaomi)", "Teléfonos de empresas y servicios."),
+    opc("com.xiaomi.glgm", "Juegos de Xiaomi", "Catálogo de juegos."),
+    opc("com.xiaomi.midrop", "ShareMe", "Pasa archivos a otro celular sin internet."),
+    // Motorola
+    rec("com.motorola.ccc.notification", "Avisos de Motorola", "Envía novedades, encuestas y promociones de Motorola."),
+    rec("com.motorola.demo", "Modo demostración (Motorola)", "Solo sirve para exhibir el celular en tiendas."),
+    rec("com.motorola.help", "Comentarios a Motorola", "Envía opiniones sobre el celular."),
+    opc("com.motorola.genie", "Ayuda del dispositivo (Motorola)", "Soporte y revisión del celular."),
+    opc("com.motorola.brapps", "App Box (Motorola)", "Recomienda aplicaciones."),
+    opc("com.motorola.gamemode", "Gametime (Motorola)", "Barra de ajustes que aparece mientras juegas."),
+    opc("com.motorola.mototour", "Moto Tour", "Recorrido que enseña a usar el celular."),
+    // Oppo, Realme y OnePlus
+    opc("com.heytap.browser", "Navegador de Oppo / Realme", "Tiene publicidad. Quítalo solo si tienes otro, como Chrome."),
+    opc("com.heytap.market", "App Market (Oppo / Realme)", "La tienda de aplicaciones de la marca. Puedes usar Google Play."),
+    opc("com.oppo.market", "App Market (Oppo)", "La tienda de aplicaciones de la marca. Puedes usar Google Play."),
+    opc("com.heytap.pictorial", "Revista de la pantalla de bloqueo (Oppo / Realme)", "Cambia la foto de la pantalla de bloqueo."),
+    opc("com.heytap.cloud", "HeyTap Cloud", "Copia de datos en la nube de Oppo. No la quites si guardas ahí tus cosas."),
+    opc("com.heytap.music", "Música de Oppo / Realme", "El reproductor de la marca."),
+    opc("com.coloros.operationtips", "Consejos (Oppo / Realme)", "Trucos de uso."),
+    // Vivo
+    rec("com.vivo.feedback", "Comentarios a Vivo", "Envía opiniones sobre el celular."),
+    opc("com.vivo.browser", "Navegador de Vivo", "Quítalo solo si tienes otro, como Chrome."),
+    opc("com.vivo.appstore", "V-Appstore", "La tienda de aplicaciones de Vivo. Puedes usar Google Play."),
+    opc("com.vivo.magazine", "Revista de la pantalla de bloqueo (Vivo)", "Cambia la foto de la pantalla de bloqueo."),
+    opc("com.vivo.assistant", "Asistente de Vivo", "Sugerencias y tarjetas de la marca."),
+    // Tecno, Infinix e itel
+    rec("com.transsion.statisticalsales", "Estadísticas de ventas (Tecno / Infinix)", "Informa a la marca de que el celular se vendió."),
+    opc("com.transsnet.store", "Palm Store", "Tienda de aplicaciones con mucha publicidad. Puedes usar Google Play."),
+    opc("com.transsion.magazineservice.hios", "Revista de la pantalla de bloqueo (Tecno)", "Noticias y fotos en la pantalla de bloqueo."),
+    opc("com.transsion.magazineservice.xos", "Revista de la pantalla de bloqueo (Infinix)", "Noticias y fotos en la pantalla de bloqueo."),
+    opc("com.transsion.aivoiceassistant", "Folax", "El asistente de voz de Tecno e Infinix."),
+    opc("com.transsion.carlcare", "Carlcare", "Garantía y servicio técnico de Tecno e Infinix."),
+    opc("com.transsion.tips", "Consejos (Tecno / Infinix)", "Trucos de uso."),
+    // Huawei. AppGallery no entra: en los modelos sin Google es la única tienda.
+    opc("com.huawei.browser", "Navegador de Huawei", "Quítalo solo si tienes otro: en los modelos sin Google puede ser el único."),
+    opc("com.huawei.tips", "Consejos (Huawei)", "Trucos de uso."),
+    opc("com.huawei.android.tips", "Consejos (Huawei, versión anterior)", "Trucos de uso."),
+    opc("com.huawei.magazine", "Revista de la pantalla de bloqueo (Huawei)", "Cambia la foto de la pantalla de bloqueo."),
+    opc("com.huawei.music", "Huawei Music", "El reproductor de Huawei."),
+    opc("com.huawei.videoeditor", "Petal Clip", "El editor de video de Huawei."),
+    opc("com.huawei.hiassistantoversea", "Asistente de Huawei", "El asistente de voz de la marca."),
+    opc("com.huawei.hicloud", "Huawei Cloud", "Copia de datos en la nube de Huawei. No la quites si guardas ahí tus cosas."),
 ];
 
 pub fn app(paquete: &str) -> Option<&'static App> {
@@ -118,8 +170,10 @@ pub struct Espacio {
 pub struct SinUso {
     pub paquete: String,
     pub nombre: String,
-    /// Días sin abrirla; `None` si el celular no guarda ningún registro de uso suyo.
-    pub dias: Option<u32>,
+    /// Días desde la última vez que se abrió o, si no hay registro de uso, desde que se instaló.
+    pub dias: u32,
+    /// `false`: el celular no guarda ningún uso suyo y `dias` cuenta desde la instalación.
+    pub con_registro: bool,
 }
 
 /// 90 días ≈ 3 meses; 180 ≈ 6 meses.
@@ -178,23 +232,80 @@ pub fn nombre_paquete(pkg: &str) -> String {
     }
 }
 
-/// Apps de terceros sin abrir desde hace al menos `umbral` días (o sin registro de uso), de más
-/// a menos tiempo sin uso. Excluye las que nunca deben tocarse (las de `excluir`: teclado y
-/// lanzador actuales).
-pub fn sin_uso(terceros: &BTreeSet<String>, usos: &BTreeMap<String, i64>, hoy: i64, umbral: u32, excluir: &BTreeSet<String>) -> Vec<SinUso> {
+/// Día en que se instaló cada paquete, leído de `dumpsys package packages`. Los del sistema aparecen
+/// otra vez al final, en su versión de fábrica: cuenta la primera.
+pub fn instalaciones(texto: &str) -> BTreeMap<String, i64> {
+    let mut m = BTreeMap::new();
+    let mut actual = None;
+    for l in texto.lines().map(str::trim) {
+        if let Some(r) = l.strip_prefix("Package [") {
+            actual = r.split(']').next();
+        } else if let (Some(p), Some(i)) = (actual, l.find("firstInstallTime=")) {
+            if let Some(dia) = fecha_a_dia(&l[i + "firstInstallTime=".len()..]) {
+                m.entry(p.to_string()).or_insert(dia);
+            }
+        }
+    }
+    m
+}
+
+/// Cuáles de `candidatas` se nombran en `texto`. Vale para cualquier formato (`paquete/clase`,
+/// `ComponentInfo{…}`, listas con `:`), porque cambia entre versiones de Android. Ante la duda
+/// encuentra de más, que aquí significa proteger de más.
+pub fn mencionadas(texto: &str, candidatas: &BTreeSet<String>) -> BTreeSet<String> {
+    texto
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+        .filter(|t| candidatas.contains(*t))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Paquetes con un servicio en primer plano (VPN, reloj, rastreador…), de `dumpsys activity services`.
+pub fn en_marcha(texto: &str) -> BTreeSet<String> {
+    let mut s = BTreeSet::new();
+    let mut actual = None;
+    for l in texto.lines().map(str::trim) {
+        if let Some(r) = l.strip_prefix("* ServiceRecord{") {
+            actual = r.split_whitespace().find_map(|t| t.split_once('/')).map(|(p, _)| p);
+        } else if l.starts_with("isForeground=true") {
+            s.extend(actual.map(str::to_string));
+        }
+    }
+    s
+}
+
+/// Widgets puestos en la pantalla de inicio, de `dumpsys appwidget`. Antes vienen todos los que se
+/// podrían poner, que no cuentan.
+pub fn widgets_puestos(texto: &str) -> &str {
+    let Some(i) = texto.find("\nWidgets:") else { return "" };
+    let resto = &texto[i..];
+    &resto[..resto.find("\nHosts:").unwrap_or(resto.len())]
+}
+
+/// ¿Dice `dumpsys package` que la app está compilada en modo rápido completo? `speed-profile`, que es
+/// lo normal al instalar, no cuenta.
+pub fn modo_rapido(texto: &str) -> bool {
+    ["status=", "compilation_filter="].iter().any(|clave| {
+        texto.split(clave).skip(1).any(|r| r.split([']', ',', ' ', '\r', '\n']).next() == Some("speed"))
+    })
+}
+
+/// Apps de terceros sin abrir desde hace al menos `umbral` días, de más a menos tiempo. Si no hay
+/// registro de uso cuenta desde la instalación, para no señalar una app recién instalada; si tampoco
+/// se sabe eso, no se señala. Excluye las que no deben tocarse (`excluir`).
+pub fn sin_uso(terceros: &BTreeSet<String>, usos: &BTreeMap<String, i64>, instaladas: &BTreeMap<String, i64>, hoy: i64, umbral: u32, excluir: &BTreeSet<String>) -> Vec<SinUso> {
     let mut v: Vec<SinUso> = terceros
         .iter()
         .filter(|p| !excluir.contains(p.as_str()))
         .filter_map(|p| {
-            let dias = usos.get(p).map(|u| (hoy - u).max(0) as u32);
-            match dias {
-                Some(d) if d < umbral => None,
-                _ => Some(SinUso { paquete: p.clone(), nombre: nombre_paquete(p), dias }),
-            }
+            let uso = usos.get(p);
+            // Una app reinstalada hace poco puede conservar un uso muy antiguo: manda lo más reciente.
+            let desde = uso.max(instaladas.get(p))?;
+            let dias = (hoy - desde).max(0) as u32;
+            (dias >= umbral).then(|| SinUso { paquete: p.clone(), nombre: nombre_paquete(p), dias, con_registro: uso.is_some() })
         })
         .collect();
-    // Sin registro cuenta como «mucho tiempo»: va primero.
-    v.sort_by_key(|s| std::cmp::Reverse(s.dias.unwrap_or(u32::MAX)));
+    v.sort_by_key(|s| std::cmp::Reverse(s.dias));
     v
 }
 
@@ -352,18 +463,47 @@ mod tests {
         let usos = ultimos_usos(usagestats);
         // De dos filas del mismo paquete se queda con la más reciente.
         assert_eq!(usos["com.ejemplo.juego"], fecha_a_dia("2026-05-01").unwrap());
-        let terceros: BTreeSet<String> = ["com.ejemplo.banco", "com.ejemplo.juego", "com.ejemplo.linterna", "com.teclado.mio", "com.ejemplo.sinregistro"]
+        let terceros: BTreeSet<String> = ["com.ejemplo.banco", "com.ejemplo.juego", "com.ejemplo.linterna", "com.teclado.mio", "com.ejemplo.sinregistro", "com.ejemplo.nueva", "com.ejemplo.misterio"]
             .iter().map(|s| s.to_string()).collect();
         let excluir: BTreeSet<String> = ["com.teclado.mio".to_string()].into();
-        let codigos = |u| sin_uso(&terceros, &usos, hoy, u, &excluir).into_iter().map(|s| s.paquete).collect::<Vec<_>>();
+        let instaladas = instalaciones(
+            "Packages:\n  Package [com.ejemplo.sinregistro] (1a):\n    firstInstallTime=2026-08-01 10:00:00\n\
+               Package [com.ejemplo.nueva] (2b):\n    firstInstallTime=2026-12-27 10:00:00\n\
+             Hidden system packages:\n  Package [com.ejemplo.nueva] (3c):\n    firstInstallTime=2009-01-01 00:00:00\n",
+        );
+        let codigos = |u| sin_uso(&terceros, &usos, &instaladas, hoy, u, &excluir).into_iter().map(|s| s.paquete).collect::<Vec<_>>();
         // A 3 meses: juego, linterna y la sin registro; no el banco (reciente) ni el teclado (excluido).
         let tres = codigos(TRES_MESES);
         assert!(tres.contains(&"com.ejemplo.juego".to_string()) && tres.contains(&"com.ejemplo.linterna".to_string()) && tres.contains(&"com.ejemplo.sinregistro".to_string()));
         assert!(!tres.contains(&"com.ejemplo.banco".to_string()) && !tres.contains(&"com.teclado.mio".to_string()));
+        // Sin registro de uso: no se señala si se acaba de instalar ni si no se sabe cuándo se instaló.
+        assert!(!tres.contains(&"com.ejemplo.nueva".to_string()) && !tres.contains(&"com.ejemplo.misterio".to_string()));
+        assert!(!codigos(SEIS_MESES).contains(&"com.ejemplo.sinregistro".to_string()), "instalada hace 150 días");
         // A 6 meses: la linterna (110 días) ya no entra.
         let seis = codigos(SEIS_MESES);
         assert!(seis.contains(&"com.ejemplo.juego".to_string()) && !seis.contains(&"com.ejemplo.linterna".to_string()));
         assert_eq!(nombre_paquete("com.alibaba.aliexpresshd"), "Aliexpresshd");
+    }
+
+    #[test]
+    fn el_modo_rapido_no_se_confunde_con_el_de_fabrica() {
+        assert!(modo_rapido("      arm64: [status=speed] [reason=cmdline]\n"));
+        assert!(modo_rapido("arm: [status=kOatUpToDate, compilation_filter=speed]"));
+        assert!(!modo_rapido("      arm64: [status=speed-profile] [reason=install]\n"));
+        assert!(!modo_rapido("      arm64: [status=verify] [reason=install]\n"));
+    }
+
+    #[test]
+    fn encuentra_las_apps_que_trabajan_sin_abrirse() {
+        let c: BTreeSet<String> = ["com.reloj", "com.vpn", "com.a"].iter().map(|s| s.to_string()).collect();
+        let hay = |t: &str| mencionadas(t, &c).into_iter().collect::<Vec<_>>();
+        assert_eq!(hay("com.x/.S:com.reloj/com.reloj.Lector;17"), ["com.reloj"]);
+        assert_eq!(hay("admin=ComponentInfo{com.vpn/com.vpn.Admin}"), ["com.vpn"]);
+        assert!(hay("com.ab com.reloj2 null").is_empty(), "solo nombres completos");
+        let s = en_marcha("  * ServiceRecord{1a u0 com.vpn/.Tunel}\n    isForeground=true foregroundId=1\n  * ServiceRecord{2b u0 com.a/.S c:x}\n    app=null\n");
+        assert_eq!(s.into_iter().collect::<Vec<_>>(), ["com.vpn"]);
+        let w = widgets_puestos("Providers:\n  [0] com.a/.W\n\nWidgets:\n  [0] id=3\n    com.reloj/.W\n \nHosts:\n  com.vpn\n");
+        assert_eq!(hay(w), ["com.reloj"]);
     }
 
     #[test]

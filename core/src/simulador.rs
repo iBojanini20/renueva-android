@@ -46,6 +46,8 @@ pub struct Celular {
     pub optimizadas: BTreeSet<String>,
     pub desactivadas: BTreeSet<String>,
     pub ajustes: BTreeMap<String, String>,
+    /// Carpetas copiadas al computador.
+    pub copiadas: Vec<String>,
     temporales_kb: u64,
 }
 
@@ -79,14 +81,28 @@ pub const PROTEGIDA: &str = "com.samsung.android.bixby.agent";
 
 /// Apps de terceros («las tuyas») del celular simulado y su último uso (vacío = sin registro).
 /// Hoy es 2026-12-29: el juego y «sin registro» entran a 3 y 6 meses; la linterna solo a 3;
-/// el banco es reciente; el teclado es viejo pero es el teclado actual, así que se excluye.
+/// el banco es reciente. Nunca salen: las que trabajan sin abrirse (el teclado actual y las de
+/// `TRABAJAN`) ni «nueva», que no tiene registro porque se acaba de instalar.
 const TERCEROS: &[(&str, &str)] = &[
     ("com.ejemplo.juego", "2026-05-01"),
     ("com.ejemplo.linterna", "2026-09-10"),
     ("com.ejemplo.banco", "2026-12-20"),
     ("com.teclado.mio", "2026-02-01"),
     ("com.ejemplo.sinregistro", ""),
+    ("com.ejemplo.nueva", ""),
+    ("com.ejemplo.lector", "2026-01-10"),
+    ("com.ejemplo.reloj", "2026-01-10"),
+    ("com.ejemplo.antirrobo", "2026-01-10"),
+    ("com.ejemplo.clima", "2026-01-10"),
+    ("com.ejemplo.vpn", "2026-01-10"),
+    ("com.ejemplo.llamadas", "2026-01-10"),
 ];
+/// Apps viejas que trabajan sin abrirse, cada una detectable por una vía distinta: accesibilidad,
+/// avisos, administrador del celular, widget puesto, servicio en marcha y función asignada.
+pub const TRABAJAN: [&str; 6] =
+    ["com.ejemplo.lector", "com.ejemplo.reloj", "com.ejemplo.antirrobo", "com.ejemplo.clima", "com.ejemplo.vpn", "com.ejemplo.llamadas"];
+/// Carpetas que tiene el celular simulado en `/sdcard`.
+const CARPETAS: &[&str] = &["DCIM", "Download", "Voice Recorder", "Android/media/com.whatsapp", "Android/media/org.telegram.messenger"];
 const TECLADO_SIM: &str = "com.teclado.mio";
 const LANZADOR_SIM: &str = "com.sec.android.app.launcher";
 const HOY_SIM: &str = "2026-12-29";
@@ -138,6 +154,7 @@ impl Simulador {
                 optimizadas: BTreeSet::new(),
                 desactivadas: ["com.google.android.videos".to_string()].into(),
                 ajustes: [("window_animation_scale".to_string(), "1.0".to_string())].into(),
+                copiadas: vec![],
                 temporales_kb: 1_400_000,
             })),
             pausa,
@@ -242,6 +259,33 @@ impl Herramientas for Simulador {
             }
             (Programa::Adb, ["shell", "date", "+%Y-%m-%d"]) => bien(&format!("{HOY_SIM}\n")),
             (Programa::Adb, ["shell", "settings", "get", "secure", "default_input_method"]) => bien(&format!("{TECLADO_SIM}/.Servicio\n")),
+            (Programa::Adb, ["shell", "settings", "get", "secure", clave]) => bien(match *clave {
+                "enabled_accessibility_services" => "com.ejemplo.lector/com.ejemplo.lector.Servicio\n",
+                "enabled_notification_listeners" => "com.google.android.projection.gearhead/.Avisos:com.ejemplo.reloj/.Avisos\n",
+                _ => "null\n",
+            }),
+            (Programa::Adb, ["shell", "dumpsys", "device_policy"]) => bien(
+                "Current Device Policy Manager state:\n  Enabled Device Admins (User 0, provisioningState: 0):\n    com.ejemplo.antirrobo/.Admin:\n      uid=10087\n",
+            ),
+            (Programa::Adb, ["shell", "dumpsys", "appwidget"]) => bien(
+                "Providers:\n  [0] provider ProviderId{user:0, app:1, cmp:ComponentInfo{com.ejemplo.juego/.W}}\n \nWidgets:\n  [0] id=3\n    \
+                 provider=ProviderId{user:0, app:2, cmp:ComponentInfo{com.ejemplo.clima/com.ejemplo.clima.W}}\n \nHosts:\n",
+            ),
+            (Programa::Adb, ["shell", "dumpsys", "activity", "services"]) => bien(
+                "  * ServiceRecord{1a u0 com.ejemplo.vpn/.Tunel}\n    isForeground=true foregroundId=1\n  * ServiceRecord{2b u0 com.ejemplo.linterna/.S}\n    app=null\n",
+            ),
+            (Programa::Adb, ["shell", "dumpsys", "role"]) => {
+                bien("      {\n        name=android.app.role.CALL_SCREENING\n        holders=com.ejemplo.llamadas\n      }\n")
+            }
+            (Programa::Adb, ["shell", "dumpsys", "package", "packages"]) => bien(
+                &TERCEROS
+                    .iter()
+                    .map(|(p, _)| {
+                        let dia = if *p == "com.ejemplo.nueva" { "2026-12-27" } else { "2025-02-01" };
+                        format!("  Package [{p}] (1a):\n    firstInstallTime={dia} 10:00:00\n")
+                    })
+                    .collect::<String>(),
+            ),
             (Programa::Adb, ["shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.HOME", "-a", "android.intent.action.MAIN"]) => {
                 bien(&format!("priority=0 preferredOrder=0\n{LANZADOR_SIM}/.Launcher\n"))
             }
@@ -290,9 +334,11 @@ impl Herramientas for Simulador {
                 bien("Deleted 1 rows")
             }
             (Programa::Adb, ["shell", "dumpsys", "package", p]) => {
-                let estado = if c.optimizadas.contains(*p) { "speed" } else { "verify" };
+                let estado = if c.optimizadas.contains(*p) { "speed" } else { "speed-profile" };
                 bien(&format!("Dexopt state:\n  [{p}]\n    arm64: [status={estado}] [reason=cmdline]\n"))
             }
+            // La interfaz del sistema no tiene pantalla propia que abrir, como en un celular real.
+            (Programa::Adb, ["shell", "cmd", "package", "resolve-activity", "--brief", "com.android.systemui"]) => bien("No activity found\n"),
             (Programa::Adb, ["shell", "cmd", "package", "resolve-activity", "--brief", p]) => bien(&format!("{p}\n{p}/.Main\n")),
             (Programa::Adb, ["shell", "am", "force-stop", _]) => bien(""),
             (Programa::Adb, ["shell", "am", "start", "-W", "-S", "-n", comp]) => {
@@ -300,8 +346,18 @@ impl Herramientas for Simulador {
                 let ms = if c.optimizadas.contains(pkg) { 300 } else { 460 };
                 bien(&format!("Status: ok\nTotalTime: {ms}\n"))
             }
-            (Programa::Adb, ["shell", "ls", ..]) => bien(""),
-            (Programa::Adb, ["pull", ..]) => {
+            (Programa::Adb, ["shell", "ls", "/sdcard/Android/media"]) => {
+                bien(&CARPETAS.iter().filter_map(|c| c.strip_prefix("Android/media/")).map(|c| format!("{c}\n")).collect::<String>())
+            }
+            // Como el celular de verdad: sin comillas, una ruta con espacios no se encuentra.
+            (Programa::Adb, ["shell", "ls", "-d", ruta]) => {
+                match ruta.strip_prefix("'/sdcard/").and_then(|r| r.strip_suffix('\'')) {
+                    Some(r) if CARPETAS.contains(&r) => bien(""),
+                    _ => mal("ls: No such file or directory"),
+                }
+            }
+            (Programa::Adb, ["pull", "-a", ruta, _]) => {
+                c.copiadas.push(ruta.to_string());
                 drop(c);
                 std::thread::sleep(self.pausa * 4);
                 bien("1 file pulled")

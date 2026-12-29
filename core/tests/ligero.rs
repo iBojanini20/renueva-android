@@ -1,5 +1,5 @@
 use renueva_core::sesion::Sesion;
-use renueva_core::simulador::{Escenario, Simulador, PROTEGIDA};
+use renueva_core::simulador::{Escenario, Simulador, PROTEGIDA, TRABAJAN};
 use std::time::Duration;
 
 fn abrir(sim: &Simulador, dir: &std::path::Path) -> Sesion {
@@ -75,16 +75,25 @@ fn desactiva_las_apps_tuyas_sin_usar() {
     assert!(cods.contains(&"com.ejemplo.juego") && cods.contains(&"com.ejemplo.sinregistro"), "{cods:?}");
     assert!(!cods.contains(&"com.ejemplo.banco"), "la reciente no sale");
     assert!(!cods.contains(&"com.teclado.mio"), "el teclado actual nunca sale");
-    assert!(a.sin_uso.iter().find(|x| x.paquete == "com.ejemplo.juego").unwrap().dias.unwrap() >= 180);
-    assert!(a.sin_uso.iter().find(|x| x.paquete == "com.ejemplo.sinregistro").unwrap().dias.is_none());
+    assert!(!cods.contains(&"com.ejemplo.nueva"), "recién instalada, aunque no tenga registro de uso");
+    for p in TRABAJAN {
+        assert!(!cods.contains(&p), "{p} trabaja sin abrirse");
+    }
+    assert!(a.sin_uso.iter().find(|x| x.paquete == "com.ejemplo.juego").unwrap().dias >= 180);
+    assert!(!a.sin_uso.iter().find(|x| x.paquete == "com.ejemplo.sinregistro").unwrap().con_registro);
 
-    // Intentar colar el teclado se ignora en la revalidación; solo se desactiva el juego.
-    let i = s.aligerar(&[], &lista(&["com.ejemplo.juego", "com.teclado.mio"]), false, false, false, &mut |_, _, _| {}).unwrap();
+    // Intentar colar las que trabajan se ignora en la revalidación; solo se desactiva el juego.
+    let mut pedidas = lista(&["com.ejemplo.juego", "com.teclado.mio"]);
+    pedidas.extend(lista(&TRABAJAN));
+    let i = s.aligerar(&[], &pedidas, false, false, false, &mut |_, _, _| {}).unwrap();
     assert_eq!(i.hechas, ["Juego"]);
     assert!(i.fallidas.is_empty());
     assert!(sim.ver().desactivadas.contains("com.ejemplo.juego"));
     assert!(sim.ver().activas.contains("com.teclado.mio"), "el teclado nunca se toca");
-    assert_eq!(s.analizar().unwrap().por_deshacer, 1);
+    assert!(TRABAJAN.iter().all(|p| sim.ver().activas.contains(*p)));
+    let a = s.analizar().unwrap();
+    assert_eq!(a.por_deshacer, 1);
+    assert!(a.sin_uso.iter().all(|x| x.paquete != "com.ejemplo.juego"), "ya desactivada: no se vuelve a ofrecer");
 
     // Deshacer la reactiva.
     assert!(s.deshacer(&mut |_, _, _| {}).unwrap().fallidas.is_empty());
@@ -99,9 +108,11 @@ fn la_prueba_confirma_la_optimizacion() {
     let s = abrir(&sim, dir.path());
     sim.tocar();
     s.detectar().unwrap();
+    let antes = s.probar_optimizacion(&mut |_, _, _| {}).unwrap();
+    assert!(antes.iter().all(|a| !a.optimizada), "el modo de fábrica (speed-profile) no cuenta");
     s.aligerar(&[], &[], false, false, true, &mut |_, _, _| {}).unwrap();
     let r = s.probar_optimizacion(&mut |_, _, _| {}).unwrap();
-    assert!(!r.is_empty(), "hay apps del núcleo para probar");
+    assert_eq!(r.iter().map(|a| a.nombre.as_str()).collect::<Vec<_>>(), ["Teléfono"], "solo lo que tiene pantalla");
     assert!(r.iter().all(|a| a.optimizada), "tras optimizar, el núcleo está en modo rápido");
     assert!(r.iter().all(|a| a.ms.unwrap() <= 300), "optimizadas abren rápido en la simulación");
 }
@@ -121,4 +132,16 @@ fn guarda_una_hoja_de_recuperacion_legible() {
     let ruta = s.exportar_respaldo(&dir.path().join("export")).unwrap();
     assert!(ruta.ends_with("respaldo-aligerar.txt"));
     assert!(std::fs::read_to_string(&ruta).unwrap().contains("Instalador de Facebook"));
+}
+
+#[test]
+fn la_copia_incluye_whatsapp() {
+    let sim = Simulador::nuevo(Escenario::Normal, Duration::ZERO);
+    let dir = tempfile::tempdir().unwrap();
+    let s = abrir(&sim, dir.path());
+    sim.tocar();
+    s.detectar().unwrap();
+    let copiadas = s.respaldar(&dir.path().join("copia"), &mut |_, _, _| {}).unwrap();
+    assert_eq!(copiadas, ["DCIM", "Download", "Voice Recorder", "WhatsApp", "Messenger"]);
+    assert!(sim.ver().copiadas.iter().any(|r| r == "/sdcard/Android/media/com.whatsapp"));
 }
